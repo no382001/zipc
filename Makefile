@@ -15,17 +15,18 @@ endif
 
 BUILD := build
 GEN   := $(BUILD)/gen
-SRCS  := src/zip.c src/image.c src/main.c
-HDRS  := src/zip.h src/image.h
+VM    := src/zip.c src/builtin.c src/atoms.c
+SRCS  := $(VM) src/image.c src/main.c
+HDRS  := src/zip.h src/image.h src/atoms.h src/unify.h
 PROLOG := zipc $(wildcard prolog/*.pl)
 
 .PHONY: all test sanitize clean format format-check
 
 all: $(BUILD)/zip $(GEN)/gen.pl $(GEN)/concat.bin
 
-$(BUILD)/codegen: src/codegen.c src/zip.c $(HDRS) | $(BUILD)
+$(BUILD)/codegen: src/codegen.c $(VM) $(HDRS) | $(BUILD)
 	$(say) CC $@
-	$(Q)$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ src/codegen.c src/zip.c
+	$(Q)$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ src/codegen.c $(VM)
 
 $(GEN)/gen.pl: $(BUILD)/codegen | $(GEN)
 	$(say) CODEGEN $@
@@ -44,7 +45,7 @@ $(BUILD)/zip: $(SRCS) $(HDRS) | $(BUILD)
 
 # Stacks big enough for trilog's benchmarks, with no GC.
 BENCHFLAGS ?= -DZIP_LOCAL_STACK_WORDS=65536 -DZIP_GLOBAL_STACK_WORDS=1048576 \
-              -DZIP_TRAIL_WORDS=65536
+              -DZIP_TRAIL_WORDS=65536 -DZIP_ATOMS=32768 -DZIP_ATOM_BYTES=262144
 
 $(BUILD)/zip-bench: $(SRCS) $(HDRS) | $(BUILD)
 	$(say) CC $@

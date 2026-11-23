@@ -480,3 +480,89 @@ EOF
 ;  X = 2, Y = 2.
 EOF
 }
+
+@test "atom_codes/2 and number_codes/2 convert both ways" {
+    run_program text <<'OUT'
+?- atom_codes(abc,L).
+   L = [97,98,99].
+?- atom_codes(A,[104,105]).
+   A = hi.
+?- atom_codes(A,[97,98,99]),same(A,abc).
+   A = abc.
+?- atom_codes(A,[]).
+   A = ''.
+?- atom_codes([],L).
+   L = [91,93].
+?- atom_codes('hello world',L).
+   L = [104,101,108,108,111,32,119,111,114,108,100].
+?- atom_codes(A,[233,955]),atom_codes(A,L).
+   A = 'éλ', L = [233,955].
+?- atom_codes(abc,[97|T]).
+   T = [98,99].
+?- atom_codes(abc,[97,98,100]).
+   false.
+?- name(42,A).
+   A = x42.
+?- name(42,A),name(42,B),same(A,B).
+   A = x42, B = x42.
+?- name(42,x42).
+   true.
+?- name(-7,A).
+   A = 'x-7'.
+?- mk(0,100),atom_codes(A,[97,57,57]).
+   A = a99.
+?- number_codes(N,[49,50,51]).
+   N = 123.
+?- number_codes(N,[32,45,52,53]).
+   N = -45.
+?- number_codes(N,[48,120,49,70]).
+   N = 31.
+?- number_codes(N,[48,39,97]).
+   N = 97.
+?- number_codes(N,[48,98,49,48,49]).
+   N = 5.
+?- number_codes(0,L).
+   L = [48].
+?- number_codes(-1234567,L).
+   L = [45,49,50,51,52,53,54,55].
+?- number_codes(12,[49,50]).
+   true.
+?- number_codes(12,[48,49,50]).
+   true.
+?- number_codes(12,[49,51]).
+   false.
+?- codes(A,[111,107]).
+   A = ok.
+?- p(A).
+   A = x
+;  A = y.
+OUT
+}
+
+@test "atom_codes/2 and number_codes/2 raise errors" {
+    check() {
+        printf '?- %s.\n' "$1" > "$T/e.pl"
+        run --separate-stderr "$ZIPC" -r "$T/e.pl"
+        [ "$status" -eq 1 ]
+        [ "${lines[1]}" = "   error: $2" ]
+    }
+    check "number_codes(N, [0'1, 0'2, 0'a])" "syntax error: illegal_number"
+    check "number_codes(N, [0'1, 0'., 0'5])" "syntax error: illegal_number"
+    check "number_codes(N, [])" "syntax error: illegal_number"
+    check "number_codes(N, [0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9])" "integer overflow"
+    check "number_codes(N, L)" "instantiation error"
+    check "number_codes(a, L)" "type error: number"
+    check "atom_codes(A, L)" "instantiation error"
+    check "atom_codes(A, [0'a|_])" "instantiation error"
+    check "atom_codes(1, L)" "type error: atom"
+    check "atom_codes(A, foo)" "type error: list"
+    check "atom_codes(A, [a])" "type error: integer"
+    check "atom_codes(A, [0])" "representation error: character_code"
+}
+
+@test "a built-in predicate cannot be defined" {
+    printf 'atom_codes(a, []).\n' > "$T/b.pl"
+    run --separate-stderr "$ZIPC" "$T/b.pl" "$T/b.bin"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"atom_codes/2 is a built-in predicate, it cannot be defined"* ]]
+}

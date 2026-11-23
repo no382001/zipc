@@ -63,12 +63,16 @@ write_image(Procedures, Queries, Image) :-
 %  the code calls procedures that are not defined. Undefined are P-From, From
 %  the procedure or query that calls P, as chars.
 check_defined(Procedures, Queries) :-
+    (   member(P-_, Procedures), gen:builtin(P, _)
+    ->  throw(error(permission_error(modify, static_procedure, P), check_defined/2))
+    ;   true
+    ),
     phrase((procedures_calls(Procedures), queries_calls(Queries)), Calls0),
     sort(Calls0, Calls),
     length(Calls, NC),
     step("check", "~d calls", [NC]),
     pairs_keys(Procedures, Defined),
-    findall(P-From, (member(P-From, Calls), \+ memberchk(P, Defined)), Undefined),
+    findall(P-From, (member(P-From, Calls), \+ memberchk(P, Defined), \+ gen:builtin(P, _)), Undefined),
     (   Undefined == [] -> true
     ;   throw(error(existence_error(procedures, Undefined), check_defined/2))
     ).

@@ -151,7 +151,7 @@ operand(byte, X, _, References, References) --> { encode:must_be_byte(X) }, [X].
 operand(local, X, _, References, References) --> { encode:must_be_byte(X) }, [X].
 operand(procedure, P, Tables, References0, References) -->
     { Tables = Names-_,
-      (   memberchk(P, Names) -> true
+      (   ( memberchk(P, Names) ; gen:builtin(P, _) ) -> true
       ;   throw(error(existence_error(procedure, P), instruction//3))
       ),
       reference_slot(procedure(P), Slot, References0, References) },
@@ -179,7 +179,10 @@ reference_slot(R, Slot, References0, References) :-
 references([], _) --> [].
 references([R|Rs], Tables) --> reference(R, Tables), references(Rs, Tables).
 
-reference(procedure(P), Names-_) --> { nth0(I, Names, P) }, term(procedure), encode:u16(I).
+reference(procedure(P), Names-_) -->
+    (   { nth0(I, Names, P) } -> term(procedure), encode:u16(I)
+    ;   { gen:builtin(P, I) }, term(builtin), encode:u16(I)
+    ).
 reference(constant([]), _) --> !, term(nil).
 reference(constant(A), Tables) --> { atom(A), atom_index(A, Tables, I) }, term(atom), encode:u16(I).
 reference(constant(N), _) --> { integer(N) }, term(integer), encode:i32(N).

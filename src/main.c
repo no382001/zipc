@@ -81,12 +81,12 @@ static void print_term(const zip_machine_t *m, word_t t) {
     printf("%" PRIdPTR, INTEGER_VALUE(t));
     break;
   case TAG_ATOM:
-    print_atom(image.atoms[ATOM_INDEX(t)]);
+    print_atom(zip_atom_name(&image.atoms, ATOM_INDEX(t)));
     break;
   case TAG_COMPOUND:
     if (IS_STRUCTURE(t)) {
       word_t *p = POINTER(t);
-      print_atom(image.atoms[FUNCTOR_ATOM(p[0])]);
+      print_atom(zip_atom_name(&image.atoms, FUNCTOR_ATOM(p[0])));
       putchar('(');
       for (word_t i = 1; i <= FUNCTOR_ARITY(p[0]); i++) {
         if (i > 1)
@@ -129,6 +129,7 @@ static bool run_query(const zip_query_t *q) {
   zip_machine_t *m = &machine;
 
   printf("?- %s\n", q->text);
+  m->atoms = &image.atoms;
   zip_initialize(m, &q->clause);
   zip_status_t status = zip_run(m);
   const char *lead = "   ";

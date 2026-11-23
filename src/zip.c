@@ -1,4 +1,5 @@
 #include "zip.h"
+#include "unify.h"
 
 #define DISPATCH(mode, opcode) (((uint32_t)(mode) << 6) | (uint32_t)(opcode))
 #define ANY_MODE(opcode)                                                       \
@@ -7,7 +8,6 @@
   case DISPATCH(MODE_ARGUMENT, opcode)
 
 #define MAX_ARITY 255
-#define UNIFY_DEPTH 256
 
 const zip_opcode_info_t zip_opcodes[] = {
     {OPCODE_VOID, "void", 0, {0}},
@@ -61,42 +61,6 @@ word_t zip_dereference(word_t w) {
   return w;
 }
 
-static word_t *new_global(zip_machine_t *m, size_t count) {
-  if ((size_t)(m->global_stack + ZIP_GLOBAL_STACK_WORDS - m->global_top) <
-      count) {
-    m->error = "global stack overflow";
-    return NULL;
-  }
-  word_t *p = m->global_top;
-  m->global_top += count;
-  return p;
-}
-
-static bool is_local(const zip_machine_t *m, const word_t *p) {
-  return p >= m->local_stack && p < m->local_stack + ZIP_LOCAL_STACK_WORDS;
-}
-
-// Whether the variable at p is older than the newest choice point. Frames
-// made since lie above the choice point frame, global cells above its mark.
-static bool older_than_choice(const zip_machine_t *m, const word_t *p) {
-  word_t *b = m->backtrack_frame;
-  return b != NULL &&
-         (is_local(m, p) ? p < b : p < (word_t *)b[FRAME_GLOBAL_MARK]);
-}
-
-static bool bind(zip_machine_t *m, word_t *variable, word_t value) {
-  *variable = value;
-  // only variables older than the newest choice point need undoing.
-  if (older_than_choice(m, variable)) {
-    if (m->trail_top == m->trail + ZIP_TRAIL_WORDS) {
-      m->error = "trail overflow";
-      return false;
-    }
-    *m->trail_top++ = variable;
-  }
-  return true;
-}
-
 // After a cut, drops the trail entries made since the newest remaining choice
 // point for variables no older than it
 static void tidy_trail(zip_machine_t *m) {
@@ -108,65 +72,6 @@ static void tidy_trail(zip_machine_t *m) {
     if (older_than_choice(m, *p))
       *to++ = *p;
   m->trail_top = to;
-}
-
-// returns true on success, false on failure or error
-static bool unify(zip_machine_t *m, word_t a, word_t b) {
-  word_t pending[2 * UNIFY_DEPTH]; // TODO move this to ctx
-  size_t n = 0;
-
-  for (;;) {
-    a = zip_dereference(a);
-    b = zip_dereference(b);
-    if (a != b) {
-      if (TAG(a) == TAG_REFERENCE && TAG(b) == TAG_REFERENCE) {
-        // a frame variable is bound to a global one, so nothing global
-        // points into a frame; otherwise the younger is bound to the older,
-        // which needs no trailing and leaves no pointer into a newer frame.
-        bool la = is_local(m, POINTER(a)), lb = is_local(m, POINTER(b));
-        if (la != lb ? lb : POINTER(a) < POINTER(b)) { // bind b
-          if (!bind(m, POINTER(b), a))
-            return false;
-        } else if (!bind(m, POINTER(a), b)) {
-          return false;
-        }
-      } else if (TAG(a) == TAG_REFERENCE) {
-        if (!bind(m, POINTER(a), b))
-          return false;
-      } else if (TAG(b) == TAG_REFERENCE) {
-        if (!bind(m, POINTER(b), a))
-          return false;
-      } else if (TAG(a) == TAG_COMPOUND && TAG(b) == TAG_COMPOUND) {
-        // a cons cell is a head and a tail, a structure a functor and its
-        // arguments; the functors are compared like any other word.
-        word_t *pa = POINTER(a), *pb = POINTER(b);
-        size_t first = 0, size = 2;
-        if (IS_FUNCTOR(pa[0]) || IS_FUNCTOR(pb[0])) {
-          if (pa[0] != pb[0])
-            return false;
-          first = 1;
-          size = FUNCTOR_ARITY(pa[0]) + 1;
-        }
-        if (2 * (size - first - 1) > 2 * UNIFY_DEPTH - n) {
-          m->error = "unify: term nested too deeply";
-          return false;
-        }
-        for (size_t i = size - 1; i > first; i--) {
-          pending[n++] = pa[i];
-          pending[n++] = pb[i];
-        }
-        a = pa[first];
-        b = pb[first];
-        continue;
-      } else {
-        return false;
-      }
-    }
-    if (n == 0)
-      return true;
-    b = pending[--n];
-    a = pending[--n];
-  }
 }
 
 // Moves the unbound frame variable *w to a new global cell, and makes *w a
@@ -523,6 +428,7 @@ zip_status_t zip_run(zip_machine_t *m) {
 
       ANY_MODE(OPCODE_RETURN)
           : m->current_frame[FRAME_SIZE] = *m->program_counter++;
+    exit:
       m->program_counter =
           (const uint8_t *)m->current_frame[FRAME_CONTINUATION];
       m->current_frame = (word_t *)m->current_frame[FRAME_CONTINUATION_FRAME];
@@ -548,6 +454,11 @@ zip_status_t zip_run(zip_machine_t *m) {
         const zip_procedure_t *procedure =
             m->clause->external_references[*m->program_counter++].procedure;
         word_t *f = m->callee_frame;
+        if (procedure->builtin != NULL) {
+          if (!procedure->builtin(m, f + FRAME_ARGUMENTS))
+            goto fail;
+          goto body;
+        }
         f[FRAME_CONTINUATION] = (word_t)m->program_counter;
         f[FRAME_CONTINUATION_FRAME] = (word_t)m->current_frame;
         if (!enter_procedure(m, f, procedure->first))
@@ -558,6 +469,11 @@ zip_status_t zip_run(zip_machine_t *m) {
         const zip_procedure_t *procedure =
             m->clause->external_references[*m->program_counter++].procedure;
         uint8_t arity = *m->program_counter++;
+        if (procedure->builtin != NULL) {
+          if (!procedure->builtin(m, m->callee_frame + FRAME_ARGUMENTS))
+            goto fail;
+          goto exit;
+        }
         word_t *f;
         if (m->backtrack_frame == NULL ||
             m->backtrack_frame < m->current_frame) {

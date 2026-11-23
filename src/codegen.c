@@ -22,7 +22,7 @@ static const char *operand_name(zip_operand_t kind) {
 int main(void) {
   printf("%% auto-generated from zip_opcodes in src/zip.c\n");
   printf(":- module(gen, [opcode/3, frame_arguments/1, image_magic/1, "
-         "image_version/1, image_term/2]).\n\n");
+         "image_version/1, image_term/2, builtin/2]).\n\n");
 
   printf("%% opcode(Name, Opcode, OperandKinds).\n");
   for (size_t i = 0; i < zip_opcode_count; i++) {
@@ -50,5 +50,12 @@ int main(void) {
   printf("image_term(procedure, %" PRIu8 ").\n", (uint8_t)IMAGE_TERM_PROCEDURE);
   printf("image_term(atom, %" PRIu8 ").\n", (uint8_t)IMAGE_TERM_ATOM);
   printf("image_term(functor, %" PRIu8 ").\n", (uint8_t)IMAGE_TERM_FUNCTOR);
+  printf("image_term(builtin, %" PRIu8 ").\n", (uint8_t)IMAGE_TERM_BUILTIN);
+
+  printf("\n%% auto-generated from zip_builtins in src/builtin.c\n");
+  printf("%% builtin(Name/Arity, Index).\n");
+  for (size_t i = 0; i < zip_builtin_count; i++)
+    printf("builtin(%s/%" PRIu8 ", %zu).\n", zip_builtins[i].name,
+           zip_builtins[i].arity, i);
   return 0;
 }

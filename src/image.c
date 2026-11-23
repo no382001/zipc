@@ -132,6 +132,14 @@ static bool read_reference(reader_t *r, zip_external_reference_t *reference,
   case IMAGE_TERM_FUNCTOR:
     *kind = OPERAND_FUNCTOR;
     return read_functor(r, &reference->value);
+  case IMAGE_TERM_BUILTIN:
+    if (!read_u16(r, &index))
+      return false;
+    if (index >= zip_builtin_count)
+      return fail(r, "unknown built-in predicate");
+    reference->procedure = &zip_builtins[index];
+    *kind = OPERAND_PROCEDURE;
+    return true;
   case IMAGE_TERM_PROCEDURE:
     if (!read_u16(r, &index))
       return false;
@@ -278,12 +286,21 @@ bool zip_load(zip_image_t *image, const uint8_t *bytes, size_t length) {
 
   if (!read_u16(&r, &atom_count))
     return false;
-  if (atom_count >= ZIP_IMAGE_ATOMS)
-    return fail(&r, "too many atoms");
-  image->atoms[0] = "[]";
-  for (uint16_t i = 1; i <= atom_count; i++)
-    if (!read_string(&r, &image->atoms[i]))
+  zip_atoms_clear(&image->atoms);
+  for (uint16_t i = 1; i <= atom_count; i++) {
+    const char *name;
+    uint32_t index;
+    if (!read_string(&r, &name))
       return false;
+    switch (zip_atom_intern(&image->atoms, name, strlen(name), false, &index)) {
+    case ATOM_FOUND:
+      return fail(&r, "duplicate atom");
+    case ATOM_FULL:
+      return fail(&r, "too many atoms");
+    case ATOM_ADDED:
+      break;
+    }
+  }
   image->atom_count = (uint16_t)(atom_count + 1);
 
   if (!read_u16(&r, &procedure_count) || !read_u16(&r, &query_count))

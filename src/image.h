@@ -26,7 +26,7 @@
 // external reference is nil, an integer, an atom, a functor or a procedure.
 
 #define ZIP_IMAGE_MAGIC "ZIP"
-#define ZIP_IMAGE_VERSION 4
+#define ZIP_IMAGE_VERSION 5
 
 typedef enum {
   IMAGE_TERM_ANY = 0,
@@ -36,13 +36,13 @@ typedef enum {
   IMAGE_TERM_PROCEDURE = 4,
   IMAGE_TERM_ATOM = 5,
   IMAGE_TERM_FUNCTOR = 6,
+  IMAGE_TERM_BUILTIN = 7,
 } zip_image_term_t;
 
 #define ZIP_IMAGE_PROCEDURES 64
 #define ZIP_IMAGE_CLAUSES 256
 #define ZIP_IMAGE_REFERENCES 1024
-#define ZIP_IMAGE_QUERIES 16
-#define ZIP_IMAGE_ATOMS 256
+#define ZIP_IMAGE_QUERIES 64
 #define ZIP_QUERY_VARIABLES 8
 
 typedef struct {
@@ -57,7 +57,7 @@ typedef struct {
   zip_clause_t clauses[ZIP_IMAGE_CLAUSES];
   zip_external_reference_t references[ZIP_IMAGE_REFERENCES];
   zip_query_t queries[ZIP_IMAGE_QUERIES];
-  const char *atoms[ZIP_IMAGE_ATOMS]; // atoms[0] is "[]"
+  zip_atoms_t atoms;
   uint16_t atom_count;
   uint16_t procedure_count;
   uint16_t query_count;

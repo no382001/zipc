@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "atoms.h"
+
 typedef uintptr_t word_t;
 
 enum {
@@ -117,6 +119,9 @@ enum {
 
 typedef struct zip_procedure zip_procedure_t;
 typedef struct zip_clause zip_clause_t;
+typedef struct zip_machine zip_machine_t;
+
+typedef bool (*zip_builtin_t)(zip_machine_t *m, word_t *arguments);
 
 typedef union {
   word_t value;
@@ -135,7 +140,11 @@ struct zip_procedure {
   const char *name;
   uint8_t arity;
   const zip_clause_t *first;
+  zip_builtin_t builtin;
 };
+
+extern const zip_procedure_t zip_builtins[];
+extern const size_t zip_builtin_count;
 
 typedef enum { ZIP_HALT, ZIP_FAIL, ZIP_ERROR } zip_status_t;
 
@@ -156,7 +165,9 @@ typedef struct {
 #define ZIP_SCRATCHPAD_DEPTH 256
 #define ZIP_ARITHMETIC_DEPTH 64
 
-typedef struct {
+struct zip_machine {
+  zip_atoms_t *atoms;
+
   const uint8_t *program_counter; // [PC]
   zip_mode_t mode;                // [PM]
   const zip_clause_t *clause;     // [XC]
@@ -174,7 +185,7 @@ typedef struct {
   word_t global_stack[ZIP_GLOBAL_STACK_WORDS];
   word_t *trail[ZIP_TRAIL_WORDS];
   zip_context_t scratchpad[ZIP_SCRATCHPAD_DEPTH];
-} zip_machine_t;
+};
 
 void zip_initialize(zip_machine_t *m, const zip_clause_t *query);
 
