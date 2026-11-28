@@ -6,6 +6,7 @@
 :- use_module(library(charsio)).
 :- use_module(library(lambda)).
 :- use_module(compile).
+:- use_module(control).
 
 %% dump_program(+Clauses, +Goals, +Color) is det.
 %  Prints the code for a program as read_file/3 gives it, a section per
@@ -13,8 +14,10 @@
 dump_program(Clauses, Goals, Color) :-
     retractall(color),
     (   Color == true -> assertz(color) ; true ),
-    maplist(source_clause, Clauses, Pairs),
-    maplist(compile_goal, Goals, Queries),
+    compile_goals(Goals, 1, Queries, AuxPairs),
+    expand_clauses(Clauses, Expanded),
+    append(Expanded, AuxPairs, All),
+    maplist(source_clause, All, Pairs),
     group_pairs_by_key(Pairs, Procedures),
     maplist(dump_procedure, Procedures),
     maplist(dump_query, Queries).

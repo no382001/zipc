@@ -10,6 +10,7 @@
 :- use_module(log).
 :- use_module(consult).
 :- use_module(compile).
+:- use_module(control).
 :- use_module(assemble).
 :- use_module(dump).
 
@@ -27,12 +28,18 @@ build(Source, Dump, Color, Image) :-
     (   Dump == true -> dump_program(Clauses, Goals, Color) ; true ),
     (   Image == none -> true
     ;   compile_clauses(Clauses, Procedures0),
-        maplist(compile_goal, Goals, Queries),
-        link(Procedures0, Queries, Procedures),
+        compile_goals(Goals, 1, Queries, AuxPairs),
+        compile_expanded(AuxPairs, AuxProcedures),
+        append(Procedures0, AuxProcedures, Procedures1),
+        link(Procedures1, Queries, Procedures),
         write_image(Procedures, Queries, Image)
     ).
 
-compile_clauses(Clauses, Procedures) :-
+compile_clauses(Clauses0, Procedures) :-
+    expand_clauses(Clauses0, Clauses),
+    compile_expanded(Clauses, Procedures).
+
+compile_expanded(Clauses, Procedures) :-
     maplist(\ (C-_)^compile_clause(C), Clauses, Pairs),
     group_pairs_by_key(Pairs, Procedures). % the clauses of a procedure must be together
 

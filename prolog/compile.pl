@@ -1,8 +1,10 @@
 :- module(compile, [
     compile_clause/2,
-    compile_goal/2,
+    compile_goal/4,
+    compile_goals/4,
     compile_procedure/2,
     compile_query/2,
+    compile_query/4,
     clause_key/2,
     clause_parts/3,
     singletons/2,
@@ -18,6 +20,7 @@
 
 :- use_module('../build/gen/gen').
 :- use_module(encode).
+:- use_module(control).
 
 %% include(:Goal, +List, -Included) is det.
 %  Included are the elements of List for which Goal succeeds. Copied from clpz.pl.
@@ -39,13 +42,25 @@ compile_clause(Clause, P-clause(Key, Instrs)) :-
     compile_or_throw(compile_procedure(Clause, procedure(P, Instrs)), Clause),
     clause_key(Clause, Key).
 
-%% compile_goal(+Query, -ZipQuery) is det.
-%  ZipQuery is zip_query(Text, Names, Instrs) for Query, a Goal-VariableNames
-%  as read from a ?- Goal directive. Throws on a goal it does not handle yet.
-compile_goal(Goal-VNs, Q) :-
+%% compile_goal(+I, +Query, -ZipQuery, -Aux) is det.
+%  ZipQuery is zip_query(Text, Names, Instrs) for Query, the Ith query, as
+%  Goal-VariableNames. Aux are the clauses its control constructs became.
+%  Throws on a goal it does not handle yet.
+compile_goal(I, Goal-VNs, Q, Aux) :-
     query_text(Goal, VNs, Text),
-    supported(Goal, Goal),
-    compile_or_throw(compile_query(Text, Q), Goal).
+    phrase(format_("$?~d#", [I]), Base),
+    compile_or_throw(compile_query(Text, Base, Q, Aux), Goal).
+
+%% compile_goals(+Goals, +I, -Queries, -Aux) is det.
+%  Queries are the compiled Goals, numbered from I, and Aux the clauses their
+%  control constructs became, as Clause-[].
+compile_goals([], _, [], []).
+compile_goals([G|Gs], I, [Q|Qs], Aux) :-
+    compile_goal(I, G, Q, Aux1),
+    I1 is I + 1,
+    compile_goals(Gs, I1, Qs, Aux2),
+    findall(C-[], member(C, Aux1), Pairs),
+    append(Pairs, Aux2, Aux).
 
 %% query_text(+Goal, +VNs, -Text) is det.
 %  Text is Goal as the VM prints it after ?-, with its variable names and the dot.
@@ -563,11 +578,18 @@ number_slots(Vars, Slot0, Locals, FrameSize) :- % the next free slot is the fram
 %% compile_query(+Text, -Query) is semidet.
 %  Query is zip_query(Text, Names, Instrs) for the query in the chars Text, ending in a dot.
 %  Named variables get slots 8, 9, ... in the order of Names
-compile_query(Text, zip_query(Text, Names, Instrs)) :-
-    read_term_from_chars(Text, Goal0, [variable_names(VNs)]),
-    direct_calls(Goal0, Goal),
+compile_query(Text, Q) :- compile_query(Text, "$?#", Q, []).
+
+%% compile_query(+Text, +Base, -Query, -Aux) is semidet.
+%  As compile_query/2, where Aux are the clauses of the procedures, named from
+%  the chars Base, that its control constructs became.
+compile_query(Text, Base, zip_query(Text, Names, Instrs), Aux) :-
+    read_term_from_chars(Text, Goal00, [variable_names(VNs)]),
     maplist(\ (Name=_)^Chars^atom_chars(Name, Chars), VNs, Names),
     maplist(\ (_=V)^V^true, VNs, Named),
+    expand_query(Goal00, Named, Base, Goal0, Aux),
+    supported(Goal0, Goal00),
+    direct_calls(Goal0, Goal),
     term_variables(Named-Goal, Vars), % named first, then any _
     number_slots(Vars, 8, Locals, FrameSize),
     (   Goal = (_,_) -> Neck = enter(FrameSize) ; Neck = argmode(FrameSize) ),

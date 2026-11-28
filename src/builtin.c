@@ -239,6 +239,12 @@ static bool choice(zip_machine_t *m, word_t *arguments) {
                MAKE_INTEGER(b == NULL ? 0 : b - m->local_stack + 1));
 }
 
+static bool cut_barrier(zip_machine_t *m, word_t *arguments) {
+  word_t *b = (word_t *)m->current_frame[FRAME_PREVIOUS_CHOICE];
+  return unify(m, arguments[0],
+               MAKE_INTEGER(b == NULL ? 0 : b - m->local_stack + 1));
+}
+
 static bool cut_to(zip_machine_t *m, word_t *arguments) {
   word_t w = zip_dereference(arguments[0]);
   if (TAG(w) != TAG_INTEGER || INTEGER_VALUE(w) < 0 ||
@@ -299,6 +305,7 @@ const zip_procedure_t zip_builtins[] = {
     {"=", 2, NULL, unify_builtin},
     {"$choice", 1, NULL, choice},
     {"$cut_to", 1, NULL, cut_to},
+    {"$cut_barrier", 1, NULL, cut_barrier},
     {"$callable", 1, NULL, callable},
     {"throw", 1, NULL, throw_builtin},
     {"$catch_exit", 1, NULL, catch_exit},

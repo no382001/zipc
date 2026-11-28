@@ -320,11 +320,11 @@ EOF
     [[ "$output" == *"undefined procedure g/0, called by ?- g."* ]]
 }
 
-@test "control constructs are rejected by name" {
-    printf 'p(1).\nq(X) :- ( p(X) ; X = 2 ).\n' > "$T/c.pl"
+@test "call/2 is rejected by name" {
+    printf 'p(1).\nq(X) :- call(p, X).\n' > "$T/c.pl"
     run --separate-stderr "$ZIPC" "$T/c.pl" "$T/c.bin"
     [ "$status" -eq 1 ]
-    [[ "$stderr" == *"(;)/2 is not supported yet: in q(A):-p(A);A=2"* ]]
+    [[ "$stderr" == *"call/2 is not supported yet: in q(A):-call(p,A)"* ]]
     [ ! -e "$T/c.bin" ]
 }
 
@@ -714,7 +714,7 @@ OUT
 ?- call((colour(X),!->Y=X;Y=none)).
    X = red, Y = red.
 ?- call(\+ (colour(X),!,X=green)).
-   X = _G6.
+   X = _L8.
 ?- call(true).
    true.
 ?- call(fail).
@@ -885,9 +885,98 @@ OUT
     [ "${lines[3]}" = "   L = [3,2,1]." ]
 }
 
+@test "disjunction, if-then-else and negation compile to calls" {
+    run_program branches <<'OUT'
+?- t1(X).
+   X = red.
+?- t2(X).
+   X = green.
+?- t3(X).
+   X = no.
+?- t4(X).
+   X = 1
+;  X = 2
+;  X = 3.
+?- t5(X).
+   X = red.
+?- t6(X).
+   X = red
+;  X = green.
+?- t7(X).
+   false.
+?- t7(purple).
+   true.
+?- t8.
+   true.
+?- t9(X,Y).
+   X = red, Y = r
+;  X = green, Y = g
+;  X = blue, Y = b.
+?- t10(X).
+   X = red
+;  X = last.
+?- t11(X).
+   X = red
+;  X = blue
+;  X = extra.
+?- t12(X).
+   X = red
+;  X = last.
+?- t13(X).
+   X = red.
+?- t14(L).
+   L = [a]
+;  L = [b]
+;  false.
+?- t15(X).
+   X = bound.
+?- t15(red).
+   false.
+?- t16(X).
+   false.
+?- t17(X,Y).
+   X = 1, Y = a
+;  X = 1, Y = b
+;  X = 2, Y = c.
+?- t18(R).
+   R = green.
+?- t19(X).
+   X = blue.
+?- t20(X).
+   X = 1.
+?- colour(X),X=green->Y=y;Y=n.
+   X = green, Y = y.
+?- (colour(X);X=q),\+X=red.
+   X = green
+;  X = blue
+;  X = q.
+?- \+colour(purple).
+   true.
+?- colour(X),(X=green,!;true).
+   X = red
+;  X = green.
+OUT
+}
+
+@test "a cut in a condition, under negation or in call/1 is local to it" {
+    printf 'colour(red).\ncolour(green).\nt(X) :- ( colour(X), ! -> true ; true ).\nt(last).\nu :- \\+ ( !, fail ).\nv(X) :- call(( colour(X), ! )).\nv(last).\n?- t(X).\n?- u.\n?- v(X).\n' > "$T/l.pl"
+    run --separate-stderr "$ZIPC" -r "$T/l.pl"
+    [ "$status" -eq 0 ]
+    diff -u - <(echo "$output") <<'OUT'
+?- t(X).
+   X = red
+;  X = last.
+?- u.
+   true.
+?- v(X).
+   X = red
+;  X = last.
+OUT
+}
+
 @test "the library goes into an image only if the program calls it" {
     printf 'p.\n?- p.\n' > "$T/p.pl"
-    printf 'p.\n?- call((p ; p)).\n' > "$T/q.pl"
+    printf 'p.\nc(G) :- call(G).\n?- c((p ; p)).\n' > "$T/q.pl"
     "$ZIPC" "$T/p.pl" "$T/p.bin"
     "$ZIPC" "$T/q.pl" "$T/q.bin"
     ! grep -aq call_body "$T/p.bin"
