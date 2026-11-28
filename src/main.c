@@ -130,6 +130,7 @@ static bool run_query(const zip_query_t *q) {
 
   printf("?- %s\n", q->text);
   m->atoms = &image.atoms;
+  m->procedures = &image.procedure_table;
   zip_initialize(m, &q->clause);
   zip_status_t status = zip_run(m);
   const char *lead = "   ";

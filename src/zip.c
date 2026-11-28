@@ -87,6 +87,77 @@ static bool globalize(zip_machine_t *m, word_t *w) {
   return true;
 }
 
+_Static_assert((ZIP_PROCEDURE_SLOTS & (ZIP_PROCEDURE_SLOTS - 1)) == 0,
+               "ZIP_PROCEDURE_SLOTS must be a power of two");
+
+static uint32_t procedure_slot(word_t functor) {
+  return ((uint32_t)(functor >> 3) * 2654435761u >> 16) &
+         (ZIP_PROCEDURE_SLOTS - 1);
+}
+
+bool zip_procedure_add(zip_procedure_table_t *table, word_t functor,
+                       const zip_procedure_t *procedure) {
+  uint32_t s = procedure_slot(functor);
+  for (uint32_t n = 0; n < ZIP_PROCEDURE_SLOTS; n++) {
+    if (table->functors[s] == 0 || table->functors[s] == functor) {
+      table->functors[s] = functor;
+      table->procedures[s] = procedure;
+      return true;
+    }
+    s = (s + 1) & (ZIP_PROCEDURE_SLOTS - 1);
+  }
+  return false;
+}
+
+const zip_procedure_t *zip_procedure_find(const zip_procedure_table_t *table,
+                                          word_t functor) {
+  uint32_t s = procedure_slot(functor);
+  for (uint32_t n = 0; n < ZIP_PROCEDURE_SLOTS && table->functors[s] != 0;
+       n++) {
+    if (table->functors[s] == functor)
+      return table->procedures[s];
+    s = (s + 1) & (ZIP_PROCEDURE_SLOTS - 1);
+  }
+  return NULL;
+}
+
+bool zip_call(zip_machine_t *m, word_t *arguments) {
+  (void)arguments;
+  m->error = "$call/1 run outside zip_run";
+  return false;
+}
+
+static const zip_procedure_t *resolve_call(zip_machine_t *m,
+                                           word_t *arguments) {
+  const zip_procedure_t *procedure;
+  do {
+    word_t goal = zip_dereference(arguments[0]);
+    word_t functor;
+    if (TAG(goal) == TAG_ATOM) {
+      functor = MAKE_FUNCTOR(ATOM_INDEX(goal), 0);
+    } else if (TAG(goal) == TAG_COMPOUND && IS_STRUCTURE(goal)) {
+      functor = POINTER(goal)[0];
+    } else if (TAG(goal) == TAG_REFERENCE) {
+      m->error = "instantiation error";
+      return NULL;
+    } else if (TAG(goal) == TAG_INTEGER) {
+      m->error = "type error: callable";
+      return NULL;
+    } else {
+      functor = 0;
+    }
+    procedure =
+        functor != 0 ? zip_procedure_find(m->procedures, functor) : NULL;
+    if (procedure == NULL) {
+      m->error = "existence error: procedure";
+      return NULL;
+    }
+    for (uint8_t i = 0; i < procedure->arity; i++)
+      arguments[i] = POINTER(goal)[i + 1];
+  } while (procedure->builtin == zip_call);
+  return procedure;
+}
+
 static bool push_context(zip_machine_t *m) {
   if (m->scratchpad_top == m->scratchpad + ZIP_SCRATCHPAD_DEPTH) {
     m->error = "scratchpad stack overflow";
@@ -454,6 +525,9 @@ zip_status_t zip_run(zip_machine_t *m) {
         const zip_procedure_t *procedure =
             m->clause->external_references[*m->program_counter++].procedure;
         word_t *f = m->callee_frame;
+        if (procedure->builtin == zip_call &&
+            (procedure = resolve_call(m, f + FRAME_ARGUMENTS)) == NULL)
+          goto fail;
         if (procedure->builtin != NULL) {
           if (!procedure->builtin(m, f + FRAME_ARGUMENTS))
             goto fail;
@@ -468,7 +542,12 @@ zip_status_t zip_run(zip_machine_t *m) {
       ANY_MODE(OPCODE_PROCEED) : ANY_MODE(OPCODE_DEPART) : {
         const zip_procedure_t *procedure =
             m->clause->external_references[*m->program_counter++].procedure;
-        uint8_t arity = *m->program_counter++;
+        m->program_counter++;
+        if (procedure->builtin == zip_call &&
+            (procedure = resolve_call(m, m->callee_frame + FRAME_ARGUMENTS)) ==
+                NULL)
+          goto fail;
+        uint8_t arity = procedure->arity;
         if (procedure->builtin != NULL) {
           if (!procedure->builtin(m, m->callee_frame + FRAME_ARGUMENTS))
             goto fail;
@@ -545,7 +624,9 @@ zip_status_t zip_run(zip_machine_t *m) {
       ANY_MODE(OPCODE_ISVOID) : sp--;
       break;
 
-      ANY_MODE(OPCODE_LT) : ANY_MODE(OPCODE_LE) : ANY_MODE(OPCODE_GT)
+      ANY_MODE(OPCODE_LT)
+          : ANY_MODE(OPCODE_LE)
+          : ANY_MODE(OPCODE_GT)
           : ANY_MODE(OPCODE_GE) : ANY_MODE(OPCODE_EQ) : ANY_MODE(OPCODE_NE) : {
         intptr_t a = stack[sp - 2], b = stack[sp - 1];
         sp -= 2;

@@ -146,6 +146,23 @@ struct zip_procedure {
 extern const zip_procedure_t zip_builtins[];
 extern const size_t zip_builtin_count;
 
+bool zip_call(zip_machine_t *m, word_t *arguments);
+
+#ifndef ZIP_PROCEDURE_SLOTS
+#define ZIP_PROCEDURE_SLOTS 256
+#endif
+
+typedef struct {
+  word_t functors[ZIP_PROCEDURE_SLOTS];
+  const zip_procedure_t *procedures[ZIP_PROCEDURE_SLOTS];
+} zip_procedure_table_t;
+
+bool zip_procedure_add(zip_procedure_table_t *table, word_t functor,
+                       const zip_procedure_t *procedure);
+
+const zip_procedure_t *zip_procedure_find(const zip_procedure_table_t *table,
+                                          word_t functor);
+
 typedef enum { ZIP_HALT, ZIP_FAIL, ZIP_ERROR } zip_status_t;
 
 typedef struct {
@@ -167,6 +184,7 @@ typedef struct {
 
 struct zip_machine {
   zip_atoms_t *atoms;
+  const zip_procedure_table_t *procedures;
 
   const uint8_t *program_counter; // [PC]
   zip_mode_t mode;                // [PM]

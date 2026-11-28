@@ -20,7 +20,7 @@ SRCS  := $(VM) src/image.c src/main.c
 HDRS  := src/zip.h src/image.h src/atoms.h src/unify.h
 PROLOG := zipc $(wildcard prolog/*.pl)
 
-.PHONY: all test sanitize clean format format-check
+.PHONY: all test sanitize bench clean format format-check
 
 all: $(BUILD)/zip $(GEN)/gen.pl $(GEN)/concat.bin
 
@@ -50,6 +50,10 @@ BENCHFLAGS ?= -DZIP_LOCAL_STACK_WORDS=65536 -DZIP_GLOBAL_STACK_WORDS=1048576 \
 $(BUILD)/zip-bench: $(SRCS) $(HDRS) | $(BUILD)
 	$(say) CC $@
 	$(Q)$(CC) $(CPPFLAGS) $(CFLAGS) $(BENCHFLAGS) -o $@ $(SRCS)
+
+bench: $(BUILD)/zip-bench $(GEN)/gen.pl
+	$(say) BENCH bench
+	$(Q)SCRYER=$(SCRYER) ZIP=$(BUILD)/zip-bench bench/run.sh
 
 $(BUILD)/zip-san: $(SRCS) $(HDRS) | $(BUILD)
 	$(say) CC $@

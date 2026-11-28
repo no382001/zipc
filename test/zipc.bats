@@ -566,3 +566,46 @@ OUT
     [ "$status" -eq 1 ]
     [[ "$stderr" == *"atom_codes/2 is a built-in predicate, it cannot be defined"* ]]
 }
+
+@test "\$call/1 calls the procedure a term names" {
+    run_program call <<'OUT'
+?- '$call'(hello).
+   true.
+?- '$call'(colour(X)).
+   X = red
+;  X = green.
+?- '$call'(first(X)).
+   X = red.
+?- last(X).
+   X = red
+;  X = green.
+?- '$call'(colour(X)),!.
+   X = red.
+?- twice(colour(green)).
+   true.
+?- '$call'(colour(blue)).
+   false.
+?- '$call'('$call'(colour(X))).
+   X = red
+;  X = green.
+?- '$call'(atom_codes(A,[111,107])).
+   A = ok.
+?- twice(colour(X)).
+   X = red
+;  X = green.
+OUT
+}
+
+@test "\$call/1 raises errors" {
+    check() {
+        printf 'colour(red).\n?- %s.\n' "$1" > "$T/e.pl"
+        run --separate-stderr "$ZIPC" -r "$T/e.pl"
+        [ "$status" -eq 1 ]
+        [ "${lines[1]}" = "   error: $2" ]
+    }
+    check "'\$call'(G)" "instantiation error"
+    check "'\$call'(1)" "type error: callable"
+    check "'\$call'(nosuch)" "existence error: procedure"
+    check "'\$call'(colour(a, b))" "existence error: procedure"
+    check "'\$call'([a])" "existence error: procedure"
+}

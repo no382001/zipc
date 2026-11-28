@@ -250,6 +250,17 @@ static bool read_procedure(reader_t *r, zip_procedure_t *procedure) {
   return true;
 }
 
+static bool index_procedure(reader_t *r, const zip_procedure_t *procedure) {
+  uint32_t atom;
+  if (zip_atom_intern(&r->image->atoms, procedure->name,
+                      strlen(procedure->name), false, &atom) == ATOM_FULL)
+    return fail(r, "too many atoms");
+  if (!zip_procedure_add(&r->image->procedure_table,
+                         MAKE_FUNCTOR(atom, procedure->arity), procedure))
+    return fail(r, "too many procedures");
+  return true;
+}
+
 static bool read_query(reader_t *r, zip_query_t *query) {
   if (!read_string(r, &query->text) || !read_u8(r, &query->variable_count))
     return false;
@@ -314,6 +325,13 @@ bool zip_load(zip_image_t *image, const uint8_t *bytes, size_t length) {
   image->procedure_count = procedure_count;
   for (uint16_t i = 0; i < procedure_count; i++)
     if (!read_procedure(&r, &image->procedures[i]))
+      return false;
+  memset(&image->procedure_table, 0, sizeof image->procedure_table);
+  for (size_t i = 0; i < zip_builtin_count; i++)
+    if (!index_procedure(&r, &zip_builtins[i]))
+      return false;
+  for (uint16_t i = 0; i < procedure_count; i++)
+    if (!index_procedure(&r, &image->procedures[i]))
       return false;
   for (uint16_t i = 0; i < query_count; i++)
     if (!read_query(&r, &image->queries[i]))

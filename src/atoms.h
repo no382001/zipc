@@ -4,7 +4,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-
 #ifndef ZIP_ATOMS
 #define ZIP_ATOMS 1024
 #endif

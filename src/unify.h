@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "zip.h"
 
 #define UNIFY_DEPTH 256

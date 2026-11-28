@@ -55,7 +55,7 @@ int main(void) {
   printf("\n%% auto-generated from zip_builtins in src/builtin.c\n");
   printf("%% builtin(Name/Arity, Index).\n");
   for (size_t i = 0; i < zip_builtin_count; i++)
-    printf("builtin(%s/%" PRIu8 ", %zu).\n", zip_builtins[i].name,
+    printf("builtin('%s'/%" PRIu8 ", %zu).\n", zip_builtins[i].name,
            zip_builtins[i].arity, i);
   return 0;
 }

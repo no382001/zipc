@@ -58,6 +58,7 @@ typedef struct {
   zip_external_reference_t references[ZIP_IMAGE_REFERENCES];
   zip_query_t queries[ZIP_IMAGE_QUERIES];
   zip_atoms_t atoms;
+  zip_procedure_table_t procedure_table;
   uint16_t atom_count;
   uint16_t procedure_count;
   uint16_t query_count;
