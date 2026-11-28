@@ -857,6 +857,34 @@ OUT
 OUT
 }
 
+@test "running out of a stack throws a resource error" {
+    run_program overflow <<'OUT'
+?- catch(big(100000,A),error(E,C),true).
+   A = _G2, E = resource_error(global_stack), C = _G5.
+?- catch(deep(100000),error(E,C),true).
+   E = resource_error(local_stack), C = _G4.
+?- catch(trail(5000),error(E,C),true).
+   E = resource_error(trail), C = _G4.
+?- catch(trail(5000),error(E,C),true),trail(100).
+   E = resource_error(trail), C = _G4
+;  E = resource_error(trail), C = _G4.
+?- catch(big(100000,A),error(resource_error(R),B),true),big(10,L).
+   A = _G2, R = global_stack, B = _G5, L = [10,9,8,7,6,5,4,3,2,1].
+?- catch(catch(deep(100000),nomatch,true),error(E,A),true).
+   E = resource_error(local_stack), A = _G8.
+?- catch((big(7000,L),throw(L)),E,true).
+   L = _G5, E = error(resource_error(global_stack),_G14).
+OUT
+}
+
+@test "an uncaught resource error ends the query" {
+    printf 'big(N, [N|T]) :- N > 0, !, M is N - 1, big(M, T).\nbig(_, []).\n?- big(100000, _).\n?- big(3, L).\n' > "$T/o.pl"
+    run --separate-stderr "$ZIPC" -r "$T/o.pl"
+    [ "$status" -eq 1 ]
+    [[ "${lines[1]}" == "   error(resource_error(global_stack),_G"* ]]
+    [ "${lines[3]}" = "   L = [3,2,1]." ]
+}
+
 @test "the library goes into an image only if the program calls it" {
     printf 'p.\n?- p.\n' > "$T/p.pl"
     printf 'p.\n?- call((p ; p)).\n' > "$T/q.pl"

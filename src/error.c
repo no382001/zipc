@@ -15,6 +15,41 @@ static bool atom(zip_machine_t *m, const char *name, word_t *w) {
   return true;
 }
 
+// Interned up front, since a full trail could not record an atom added later.
+void zip_intern_error_atoms(zip_machine_t *m) {
+  static const char *const names[] = {
+      "error",
+      "instantiation_error",
+      "type_error",
+      "evaluable",
+      "existence_error",
+      "procedure",
+      "representation_error",
+      "evaluation_error",
+      "resource_error",
+      "syntax_error",
+      "/",
+      ".",
+      "call",
+      "list",
+      "integer",
+      "atom",
+      "atoms",
+      "number",
+      "callable",
+      "character_code",
+      "memory",
+      "int_overflow",
+      "illegal_number",
+      "global_stack",
+      "local_stack",
+      "trail",
+  };
+  uint32_t index;
+  for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+    zip_atom_intern(m->atoms, names[i], strlen(names[i]), false, &index);
+}
+
 static bool structure(zip_machine_t *m, const char *name, uint8_t arity,
                       const word_t *arguments, word_t *w) {
   word_t f;

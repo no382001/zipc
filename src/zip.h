@@ -184,8 +184,22 @@ typedef struct {
 #ifndef ZIP_TRAIL_WORDS
 #define ZIP_TRAIL_WORDS 4096
 #endif
+// Room kept back so that an overflow can still be thrown as an error term.
+#ifndef ZIP_GLOBAL_RESERVE
+#define ZIP_GLOBAL_RESERVE 32
+#endif
+#ifndef ZIP_TRAIL_RESERVE
+#define ZIP_TRAIL_RESERVE 8
+#endif
 #define ZIP_SCRATCHPAD_DEPTH 256
 #define ZIP_ARITHMETIC_DEPTH 64
+
+typedef enum {
+  ZIP_OVERFLOW_NONE,
+  ZIP_OVERFLOW_GLOBAL,
+  ZIP_OVERFLOW_LOCAL,
+  ZIP_OVERFLOW_TRAIL,
+} zip_overflow_t;
 
 struct zip_machine {
   zip_atoms_t *atoms;
@@ -207,6 +221,8 @@ struct zip_machine {
   bool caught;                    // throw/1 is entering a catch's recovery
   const zip_procedure_t *builtin; // the built-in running, for error contexts
   word_t atom_mark; // its address on the trail: backtracking removes an atom
+  zip_overflow_t overflow;
+  bool reserve_open; // the global reserve opens only while throwing
 
   word_t local_stack[ZIP_LOCAL_STACK_WORDS];
   word_t global_stack[ZIP_GLOBAL_STACK_WORDS];
@@ -227,6 +243,7 @@ word_t zip_dereference(word_t w);
 zip_atom_result_t zip_intern(zip_machine_t *m, const char *name, size_t length,
                              bool copy, uint32_t *index);
 
+void zip_intern_error_atoms(zip_machine_t *m);
 bool zip_throw(zip_machine_t *m, word_t ball);
 bool zip_instantiation_error(zip_machine_t *m);
 bool zip_type_error(zip_machine_t *m, const char *type, word_t culprit);

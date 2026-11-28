@@ -5,9 +5,10 @@
 #define UNIFY_DEPTH 256
 
 static inline word_t *new_global(zip_machine_t *m, size_t count) {
-  if ((size_t)(m->global_stack + ZIP_GLOBAL_STACK_WORDS - m->global_top) <
-      count) {
-    m->error = "global stack overflow";
+  word_t *end = m->global_stack + ZIP_GLOBAL_STACK_WORDS;
+  if (end - ZIP_GLOBAL_RESERVE - m->global_top < (ptrdiff_t)count &&
+      (!m->reserve_open || end - m->global_top < (ptrdiff_t)count)) {
+    m->overflow = ZIP_OVERFLOW_GLOBAL;
     return NULL;
   }
   word_t *p = m->global_top;
@@ -42,8 +43,9 @@ static inline void tidy_trail(zip_machine_t *m) {
 static inline bool bind(zip_machine_t *m, word_t *variable, word_t value) {
   *variable = value;
   if (older_than_choice(m, variable)) {
-    if (m->trail_top == m->trail + ZIP_TRAIL_WORDS) {
-      m->error = "trail overflow";
+    // Every push stops at this boundary, so == is enough, and >= is slower.
+    if (m->trail_top == m->trail + ZIP_TRAIL_WORDS - ZIP_TRAIL_RESERVE) {
+      m->overflow = ZIP_OVERFLOW_TRAIL;
       return false;
     }
     *m->trail_top++ = variable;

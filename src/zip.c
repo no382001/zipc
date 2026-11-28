@@ -231,9 +231,9 @@ zip_atom_result_t zip_intern(zip_machine_t *m, const char *name, size_t length,
   zip_atom_result_t r = zip_atom_intern(m->atoms, name, length, copy, index);
   if (r != ATOM_ADDED || m->backtrack_frame == NULL)
     return r;
-  if (m->trail_top == m->trail + ZIP_TRAIL_WORDS) {
+  if (m->trail_top == m->trail + ZIP_TRAIL_WORDS - ZIP_TRAIL_RESERVE) {
     zip_atom_pop(m->atoms);
-    m->error = "trail overflow";
+    m->overflow = ZIP_OVERFLOW_TRAIL;
     return ATOM_FULL;
   }
   *m->trail_top++ = &m->atom_mark;
@@ -257,7 +257,7 @@ static void keep_atoms(zip_machine_t *m, const word_t *block, size_t size) {
   uint32_t first = m->atoms->count;
   zip_atom_restore(m->atoms, newest);
   for (uint32_t i = first; i <= newest && m->backtrack_frame != NULL; i++) {
-    if (m->trail_top == m->trail + ZIP_TRAIL_WORDS) {
+    if (m->trail_top == m->trail + ZIP_TRAIL_WORDS - ZIP_TRAIL_RESERVE) {
       m->error = "trail overflow";
       return;
     }
@@ -312,6 +312,10 @@ void zip_initialize(zip_machine_t *m, const zip_clause_t *query) {
   m->ball = 0;
   m->caught = false;
   m->builtin = NULL;
+  m->overflow = ZIP_OVERFLOW_NONE;
+  m->reserve_open = false;
+  if (m->atoms != NULL)
+    zip_intern_error_atoms(m);
 }
 
 word_t zip_query_variable(const zip_machine_t *m, uint8_t slot) {
@@ -327,6 +331,7 @@ static bool copy_ball(zip_machine_t *m, word_t ball, word_t **block) {
   word_t *start = m->global_top;
   word_t **bound = m->trail_top;
   word_t **trail_end = m->trail + ZIP_TRAIL_WORDS;
+  *block = start;
   if (new_global(m, 1) == NULL)
     return false;
   *start = ball;
@@ -335,9 +340,10 @@ static bool copy_ball(zip_machine_t *m, word_t ball, word_t **block) {
     word_t w = zip_dereference(*scan);
     if (TAG(w) == TAG_REFERENCE &&
         !in_block(POINTER(w), start, m->global_top)) {
-      word_t *v = new_global(m, 1);
-      if (v == NULL || bound == trail_end) {
-        m->error = "no room to copy a thrown ball";
+      if (bound == trail_end)
+        m->overflow = ZIP_OVERFLOW_TRAIL;
+      word_t *v = bound == trail_end ? NULL : new_global(m, 1);
+      if (v == NULL) {
         ok = false;
         break;
       }
@@ -361,7 +367,8 @@ static bool copy_ball(zip_machine_t *m, word_t ball, word_t **block) {
   }
   for (word_t **v = m->trail_top; v < bound; v++)
     **v = MAKE_REFERENCE(*v);
-  *block = start;
+  if (!ok)
+    m->global_top = start;
   return ok;
 }
 
@@ -393,15 +400,34 @@ static bool is_running(const zip_machine_t *m, const word_t *f) {
   return false;
 }
 
-// False leaves the uncaught ball in m->ball, unless m->error is set.
-static bool unwind(zip_machine_t *m) {
+static bool throw_overflow(zip_machine_t *m) {
+  static const char *const names[] = {"", "global_stack", "local_stack",
+                                      "trail"};
+  const char *what = names[m->overflow];
+  m->overflow = ZIP_OVERFLOW_NONE;
+  m->reserve_open = true;
+  m->builtin = NULL;
+  zip_resource_error(m, what);
+  if (m->overflow != ZIP_OVERFLOW_NONE && m->error == NULL)
+    m->error = "no room to throw a resource error";
+  return m->error == NULL;
+}
+
+static bool unwind_to_catch(zip_machine_t *m) {
   word_t ball = zip_dereference(m->ball);
   m->ball = 0;
   // An atomic ball needs no copy, and so no room on the global stack.
   bool atomic = TAG(ball) == TAG_ATOM || TAG(ball) == TAG_INTEGER;
   word_t *block = &ball;
-  if (!atomic && !copy_ball(m, ball, &block))
-    return false;
+  if (!atomic && !copy_ball(m, ball, &block)) {
+    if (!throw_overflow(m))
+      return false;
+    if (!copy_ball(m, zip_dereference(m->ball), &block)) {
+      m->error = "no room to throw a resource error";
+      return false;
+    }
+    m->ball = 0;
+  }
 
   for (word_t *f = m->backtrack_frame; f != NULL;
        f = (word_t *)f[FRAME_PREVIOUS_CHOICE]) {
@@ -432,6 +458,16 @@ static bool unwind(zip_machine_t *m) {
   keep_atoms(m, block, atomic ? 1 : (size_t)(m->global_top - block));
   m->ball = block[0];
   return false;
+}
+
+// False leaves the uncaught ball in m->ball, unless m->error is set.
+static bool unwind(zip_machine_t *m) {
+  m->reserve_open = true;
+  bool caught = unwind_to_catch(m);
+  m->reserve_open = false;
+  if (m->overflow != ZIP_OVERFLOW_NONE && m->error == NULL)
+    m->error = "stack overflow while unwinding";
+  return caught && m->error == NULL;
 }
 
 // Tags r as an integer word; false, with an error thrown, if it does not fit.
@@ -675,8 +711,8 @@ zip_status_t zip_run(zip_machine_t *m) {
       if ((size_t)(m->callee_frame - m->local_stack) + FRAME_ARGUMENTS +
               MAX_ARITY >
           ZIP_LOCAL_STACK_WORDS) {
-        m->error = "local stack overflow";
-        return ZIP_ERROR;
+        m->overflow = ZIP_OVERFLOW_LOCAL;
+        goto fail;
       }
       m->mode = MODE_ARGUMENT;
       m->data = m->callee_frame + FRAME_ARGUMENTS;
@@ -848,6 +884,8 @@ zip_status_t zip_run(zip_machine_t *m) {
 
   fail:
     if (m->error != NULL)
+      return ZIP_ERROR;
+    if (m->overflow != ZIP_OVERFLOW_NONE && !throw_overflow(m))
       return ZIP_ERROR;
     if (m->ball != 0) {
       sp = 0;
