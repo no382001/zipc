@@ -219,7 +219,49 @@ static bool enter_procedure(zip_machine_t *m, word_t *f,
 static void undo_trail(zip_machine_t *m, word_t **mark) {
   while (m->trail_top > mark) {
     word_t *variable = *--m->trail_top;
-    *variable = MAKE_REFERENCE(variable);
+    if (variable == &m->atom_mark)
+      zip_atom_pop(m->atoms);
+    else
+      *variable = MAKE_REFERENCE(variable);
+  }
+}
+
+zip_atom_result_t zip_intern(zip_machine_t *m, const char *name, size_t length,
+                             bool copy, uint32_t *index) {
+  zip_atom_result_t r = zip_atom_intern(m->atoms, name, length, copy, index);
+  if (r != ATOM_ADDED || m->backtrack_frame == NULL)
+    return r;
+  if (m->trail_top == m->trail + ZIP_TRAIL_WORDS) {
+    zip_atom_pop(m->atoms);
+    m->error = "trail overflow";
+    return ATOM_FULL;
+  }
+  *m->trail_top++ = &m->atom_mark;
+  return r;
+}
+
+// Atoms made since the catch are part of the ball, so they must outlive it.
+static void keep_atoms(zip_machine_t *m, const word_t *block, size_t size) {
+  uint32_t newest = 0;
+  bool any = false;
+  for (const word_t *p = block; p < block + size; p++) {
+    if (TAG(*p) != TAG_ATOM)
+      continue;
+    uint32_t i = IS_FUNCTOR(*p) ? FUNCTOR_ATOM(*p) : ATOM_INDEX(*p);
+    if (!any || i > newest)
+      newest = i;
+    any = true;
+  }
+  if (!any || newest < m->atoms->count)
+    return;
+  uint32_t first = m->atoms->count;
+  zip_atom_restore(m->atoms, newest);
+  for (uint32_t i = first; i <= newest && m->backtrack_frame != NULL; i++) {
+    if (m->trail_top == m->trail + ZIP_TRAIL_WORDS) {
+      m->error = "trail overflow";
+      return;
+    }
+    *m->trail_top++ = &m->atom_mark;
   }
 }
 
@@ -373,6 +415,7 @@ static bool unwind(zip_machine_t *m) {
       slide_ball(m, &block, mark);
     // Counting the ball as older than f undoes a failed unify in it too.
     m->backtrack_frame = f;
+    keep_atoms(m, block, atomic ? 1 : (size_t)(m->global_top - block));
     f[FRAME_GLOBAL_MARK] = (word_t)m->global_top;
     bool unified = unify(m, f[FRAME_ARGUMENTS + 1], block[0]);
     f[FRAME_GLOBAL_MARK] = (word_t)mark;
@@ -386,6 +429,7 @@ static bool unwind(zip_machine_t *m) {
     undo_trail(m, (word_t **)f[FRAME_TRAIL_MARK]);
   }
   m->backtrack_frame = NULL;
+  keep_atoms(m, block, atomic ? 1 : (size_t)(m->global_top - block));
   m->ball = block[0];
   return false;
 }

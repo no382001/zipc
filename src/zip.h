@@ -206,6 +206,7 @@ struct zip_machine {
   word_t ball;                    // thrown and not yet caught, or 0
   bool caught;                    // throw/1 is entering a catch's recovery
   const zip_procedure_t *builtin; // the built-in running, for error contexts
+  word_t atom_mark; // its address on the trail: backtracking removes an atom
 
   word_t local_stack[ZIP_LOCAL_STACK_WORDS];
   word_t global_stack[ZIP_GLOBAL_STACK_WORDS];
@@ -221,6 +222,10 @@ zip_status_t zip_redo(zip_machine_t *m);
 word_t zip_query_variable(const zip_machine_t *m, uint8_t slot);
 
 word_t zip_dereference(word_t w);
+
+// Backtracking past the call removes an atom it added.
+zip_atom_result_t zip_intern(zip_machine_t *m, const char *name, size_t length,
+                             bool copy, uint32_t *index);
 
 bool zip_throw(zip_machine_t *m, word_t ball);
 bool zip_instantiation_error(zip_machine_t *m);

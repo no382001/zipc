@@ -828,6 +828,33 @@ OUT
     check "catch(true, _, true), throw(x)" "throw(x)."
     check "catch(colour(X), _, true), throw(x)" "throw(x)."
     check "throw(_)" "error(instantiation_error,throw/1)."
+    check "atom_codes(A, [0'n, 0'e, 0'w]), throw(A)" "throw(new)."
+}
+
+@test "backtracking takes back the atoms made since the choice point" {
+    run_program atom_reset <<'OUT'
+?- many(5000).
+   true.
+?- many(5000),keep(A).
+   A = a7.
+?- keep(A),many(5000),atom_codes(A,Cs).
+   A = a7, Cs = [97,55].
+?- catch((fresh(42,A),throw(A)),B,true).
+   A = _G5, B = a42.
+?- catch((fresh(43,A),throw(f(A,x))),f(B,C),true).
+   A = _G5, B = a43, C = x.
+?- catch((fresh(44,A),throw(A)),B,true),many(3000),atom_codes(B,Cs).
+   A = _G5, B = a44, Cs = [97,52,52].
+?- catch(catch((fresh(45,A),throw(A)),nomatch,true),B,true),many(3000),atom_codes(B,Cs).
+   A = _G9, B = a45, Cs = [97,52,53].
+?- num(0,2,I),fresh(I,A).
+   I = 0, A = a0
+;  I = 1, A = a1
+;  I = 2, A = a2
+;  false.
+?- fresh(9,A),num(0,1,D),fresh(10,B),!,fresh(11,C).
+   A = a9, D = 0, B = a10, C = a11.
+OUT
 }
 
 @test "the library goes into an image only if the program calls it" {

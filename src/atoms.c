@@ -51,3 +51,32 @@ zip_atom_result_t zip_atom_intern(zip_atoms_t *atoms, const char *name,
   atoms->slots[s] = *index + 1;
   return ATOM_ADDED;
 }
+
+static uint32_t *slot_of(zip_atoms_t *atoms, uint32_t index) {
+  const char *name = atoms->names[index];
+  uint32_t s = hash(name, strlen(name)) & SLOT_MASK;
+  while (atoms->slots[s] != 0 && atoms->slots[s] != index + 1)
+    s = (s + 1) & SLOT_MASK;
+  return &atoms->slots[s];
+}
+
+static bool is_copied(const zip_atoms_t *atoms, const char *name) {
+  return name >= atoms->bytes && name < atoms->bytes + ZIP_ATOM_BYTES;
+}
+
+void zip_atom_pop(zip_atoms_t *atoms) {
+  uint32_t index = --atoms->count;
+  *slot_of(atoms, index) = 0;
+  const char *name = atoms->names[index];
+  if (is_copied(atoms, name))
+    atoms->bytes_used = (size_t)(name - atoms->bytes);
+}
+
+void zip_atom_restore(zip_atoms_t *atoms, uint32_t index) {
+  for (; atoms->count <= index; atoms->count++) {
+    const char *name = atoms->names[atoms->count];
+    *slot_of(atoms, atoms->count) = atoms->count + 1;
+    if (is_copied(atoms, name))
+      atoms->bytes_used = (size_t)(name - atoms->bytes) + strlen(name) + 1;
+  }
+}

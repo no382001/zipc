@@ -33,7 +33,8 @@ static inline void tidy_trail(zip_machine_t *m) {
                       : m->trail;
   word_t **to = from;
   for (word_t **p = from; p < m->trail_top; p++)
-    if (older_than_choice(m, *p))
+    if (older_than_choice(m, *p) ||
+        (*p == &m->atom_mark && m->backtrack_frame != NULL))
       *to++ = *p;
   m->trail_top = to;
 }

@@ -201,7 +201,7 @@ static bool atom_codes(zip_machine_t *m, word_t *arguments) {
     break;
   }
   uint32_t index;
-  if (zip_atom_intern(m->atoms, text, length, true, &index) == ATOM_FULL)
+  if (zip_intern(m, text, length, true, &index) == ATOM_FULL)
     return zip_resource_error(m, "atoms");
   return unify(m, a, MAKE_ATOM(index));
 }

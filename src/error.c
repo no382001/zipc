@@ -5,9 +5,10 @@
 
 static bool atom(zip_machine_t *m, const char *name, word_t *w) {
   uint32_t index;
-  if (m->atoms == NULL || zip_atom_intern(m->atoms, name, strlen(name), false,
-                                          &index) == ATOM_FULL) {
-    m->error = "no room for an atom in an error term";
+  if (m->atoms == NULL ||
+      zip_intern(m, name, strlen(name), false, &index) == ATOM_FULL) {
+    if (m->error == NULL)
+      m->error = "no room for an atom in an error term";
     return false;
   }
   *w = MAKE_ATOM(index);

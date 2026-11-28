@@ -26,6 +26,11 @@ void zip_atoms_clear(zip_atoms_t *atoms);
 zip_atom_result_t zip_atom_intern(zip_atoms_t *atoms, const char *name,
                                   size_t length, bool copy, uint32_t *index);
 
+void zip_atom_pop(zip_atoms_t *atoms);
+
+// Valid only while no atom was added since zip_atom_pop.
+void zip_atom_restore(zip_atoms_t *atoms, uint32_t index);
+
 static inline const char *zip_atom_name(const zip_atoms_t *atoms,
                                         uint32_t index) {
   return atoms->names[index];
