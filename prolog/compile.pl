@@ -171,8 +171,25 @@ clause_key(Clause, Key) :-
 
 %% clause_parts(+Clause, -Head, -Body) is det.
 %  Splits a rule at :-; a fact has the body true.
-clause_parts((Head :- Body), Head, Body) :- !.
+clause_parts((Head :- Body0), Head, Body) :- !, direct_calls(Body0, Body).
 clause_parts(Head, Head, true).
+
+%% direct_calls(+Body0, -Body) is det.
+%  Body is Body0 with each '$call'(G) whose G is known at compile time
+%  replaced by G, so that it compiles to a direct call.
+direct_calls(G0, G) :- var(G0), !, G = G0.
+direct_calls((A0, B0), (A, B)) :- !, direct_calls(A0, A), direct_calls(B0, B).
+direct_calls('$call'(G0), G) :- direct_goal(G0), !, direct_calls(G0, G).
+direct_calls(G, G).
+
+direct_goal(G) :-
+    callable(G), G \= [_|_], G \== !, G \== true,
+    functor(G, F, N), F/N \== (',')/2, \+ control(F/N).
+
+?- direct_calls((p(X), '$call'(q(X)), '$call'('$call'(r))), B).
+   B = (p(X), q(X), r).
+?- direct_calls(('$call'(G), '$call'(!), '$call'((a ; b)), '$call'([a])), B).
+   B = ('$call'(G), '$call'(!), '$call'((a ; b)), '$call'([a])).
 
 %% body(+Goal, +Singles, +Locals, +Seen, +FrameSize)// is semidet.
 %  A fact returns; a single goal pushes its arguments and jumps to it;
@@ -546,7 +563,8 @@ number_slots(Vars, Slot0, Locals, FrameSize) :- % the next free slot is the fram
 %  Query is zip_query(Text, Names, Instrs) for the query in the chars Text, ending in a dot.
 %  Named variables get slots 8, 9, ... in the order of Names
 compile_query(Text, zip_query(Text, Names, Instrs)) :-
-    read_term_from_chars(Text, Goal, [variable_names(VNs)]),
+    read_term_from_chars(Text, Goal0, [variable_names(VNs)]),
+    direct_calls(Goal0, Goal),
     maplist(\ (Name=_)^Chars^atom_chars(Name, Chars), VNs, Names),
     maplist(\ (_=V)^V^true, VNs, Named),
     term_variables(Named-Goal, Vars), % named first, then any _

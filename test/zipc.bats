@@ -569,43 +569,55 @@ OUT
 
 @test "\$call/1 calls the procedure a term names" {
     run_program call <<'OUT'
-?- '$call'(hello).
-   true.
 ?- '$call'(colour(X)).
    X = red
 ;  X = green.
-?- '$call'(first(X)).
-   X = red.
-?- last(X).
-   X = red
-;  X = green.
-?- '$call'(colour(X)),!.
-   X = red.
-?- twice(colour(green)).
-   true.
-?- '$call'(colour(blue)).
-   false.
 ?- '$call'('$call'(colour(X))).
    X = red
 ;  X = green.
-?- '$call'(atom_codes(A,[111,107])).
+?- call1(hello).
+   true.
+?- call1(colour(X)).
+   X = red
+;  X = green.
+?- call1(first(X)).
+   X = red.
+?- call1(colour(X)),!.
+   X = red.
+?- call1(colour(blue)).
+   false.
+?- call1('$call'(colour(X))).
+   X = red
+;  X = green.
+?- call1(call1(colour(X))).
+   X = red
+;  X = green.
+?- call1(atom_codes(A,[111,107])).
    A = ok.
+?- twice(colour(green)).
+   true.
 ?- twice(colour(X)).
    X = red
 ;  X = green.
 OUT
 }
 
+@test "\$call/1 of a goal known at compile time is a direct call" {
+    "$ZIPC" -d "$ROOT/test/call.pl" "$T/c.bin" > "$T/dump" 2>&1
+    grep -A3 "^?- '\$call'(colour(X))\.\$" "$T/dump" | grep -q 'call(colour/1)'
+    grep -A3 "^?- '\$call'('\$call'(colour(X)))\.\$" "$T/dump" | grep -q 'call(colour/1)'
+}
+
 @test "\$call/1 raises errors" {
     check() {
-        printf 'colour(red).\n?- %s.\n' "$1" > "$T/e.pl"
+        printf 'colour(red).\ncall1(G) :- '"'"'$call'"'"'(G).\n?- %s.\n' "$1" > "$T/e.pl"
         run --separate-stderr "$ZIPC" -r "$T/e.pl"
         [ "$status" -eq 1 ]
         [ "${lines[1]}" = "   error: $2" ]
     }
-    check "'\$call'(G)" "instantiation error"
-    check "'\$call'(1)" "type error: callable"
-    check "'\$call'(nosuch)" "existence error: procedure"
-    check "'\$call'(colour(a, b))" "existence error: procedure"
-    check "'\$call'([a])" "existence error: procedure"
+    check "call1(G)" "instantiation error"
+    check "call1(1)" "type error: callable"
+    check "call1(nosuch)" "existence error: procedure"
+    check "call1(colour(a, b))" "existence error: procedure"
+    check "call1([a])" "existence error: procedure"
 }

@@ -109,6 +109,7 @@ bool zip_procedure_add(zip_procedure_table_t *table, word_t functor,
   return false;
 }
 
+// TODO: a procedure pointer on each atom, chained by arity, instead of a hash
 const zip_procedure_t *zip_procedure_find(const zip_procedure_table_t *table,
                                           word_t functor) {
   uint32_t s = procedure_slot(functor);
