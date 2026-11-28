@@ -1,5 +1,3 @@
-X = X.
-
 app([], L, L).
 app([H|T], L, [H|R]) :- G = app(T, L, R), app(T, L, R).
 

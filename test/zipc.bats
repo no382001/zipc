@@ -621,3 +621,54 @@ OUT
     check "call1(colour(a, b))" "existence error: procedure"
     check "call1([a])" "existence error: procedure"
 }
+
+@test "=/2 unifies its arguments" {
+    run_program unify <<'OUT'
+?- X=a.
+   X = a.
+?- a=a.
+   true.
+?- a=b.
+   false.
+?- X=Y.
+   X = _L8, Y = _L8.
+?- X=Y,Y=3.
+   X = 3, Y = 3.
+?- f(X,b)=f(a,Y).
+   X = a, Y = b.
+?- f(X,X)=f(a,b).
+   false.
+?- [H|T]=[1,2,3].
+   H = 1, T = [2,3].
+?- X=f(Y),Y=g(Z),Z=1.
+   X = f(g(1)), Y = g(1), Z = 1.
+?- f(a)=g(a).
+   false.
+?- f(a)=f(a,b).
+   false.
+?- 1=1.
+   true.
+?- []=[].
+   true.
+?- []=[a].
+   false.
+?- X=[1,2],X=[A|B].
+   X = [1,2], A = 1, B = [2].
+?- last(X,f(1)).
+   X = f(1).
+?- middle(X,Y,1).
+   X = f(1), Y = 1.
+?- p(X),X=2.
+   X = 2.
+?- X=1,p(X).
+   X = 1.
+?- X=3,p(X).
+   false.
+?- '$call'(X=1).
+   X = 1.
+?- pair(P,a,b),P=A-B.
+   P = -(a,b), A = a, B = b.
+?- call1(X=f(Y)),Y=2.
+   X = f(2), Y = 2.
+OUT
+}

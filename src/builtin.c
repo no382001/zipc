@@ -231,10 +231,15 @@ static bool number_codes(zip_machine_t *m, word_t *arguments) {
   return false;
 }
 
+static bool unify_builtin(zip_machine_t *m, word_t *arguments) {
+  return unify(m, arguments[0], arguments[1]);
+}
+
 const zip_procedure_t zip_builtins[] = {
     {"atom_codes", 2, NULL, atom_codes},
     {"number_codes", 2, NULL, number_codes},
     {"$call", 1, NULL, zip_call},
+    {"=", 2, NULL, unify_builtin},
 };
 
 const size_t zip_builtin_count = sizeof zip_builtins / sizeof zip_builtins[0];
