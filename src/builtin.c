@@ -235,11 +235,47 @@ static bool unify_builtin(zip_machine_t *m, word_t *arguments) {
   return unify(m, arguments[0], arguments[1]);
 }
 
+static bool choice(zip_machine_t *m, word_t *arguments) {
+  word_t *b = m->backtrack_frame;
+  return unify(m, arguments[0],
+               MAKE_INTEGER(b == NULL ? 0 : b - m->local_stack + 1));
+}
+
+static bool cut_to(zip_machine_t *m, word_t *arguments) {
+  word_t w = zip_dereference(arguments[0]);
+  if (TAG(w) != TAG_INTEGER || INTEGER_VALUE(w) < 0 ||
+      INTEGER_VALUE(w) > ZIP_LOCAL_STACK_WORDS)
+    return error(m, "type error: choice point");
+  word_t *target =
+      INTEGER_VALUE(w) == 0 ? NULL : m->local_stack + INTEGER_VALUE(w) - 1;
+  word_t *b = m->backtrack_frame;
+  while (b != NULL && (target == NULL || b > target))
+    b = (word_t *)b[FRAME_PREVIOUS_CHOICE];
+  if (b != m->backtrack_frame) {
+    m->backtrack_frame = b;
+    tidy_trail(m);
+  }
+  return true;
+}
+
+static bool callable(zip_machine_t *m, word_t *arguments) {
+  word_t w = zip_dereference(arguments[0]);
+  if (TAG(w) == TAG_REFERENCE)
+    return error(m, "instantiation error");
+  if (TAG(w) == TAG_INTEGER)
+    return error(m, "type error: callable");
+  return true;
+}
+
 const zip_procedure_t zip_builtins[] = {
     {"atom_codes", 2, NULL, atom_codes},
     {"number_codes", 2, NULL, number_codes},
     {"$call", 1, NULL, zip_call},
+    {"call", 1, NULL, zip_call},
     {"=", 2, NULL, unify_builtin},
+    {"$choice", 1, NULL, choice},
+    {"$cut_to", 1, NULL, cut_to},
+    {"$callable", 1, NULL, callable},
 };
 
 const size_t zip_builtin_count = sizeof zip_builtins / sizeof zip_builtins[0];

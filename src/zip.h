@@ -155,7 +155,10 @@ bool zip_call(zip_machine_t *m, word_t *arguments);
 typedef struct {
   word_t functors[ZIP_PROCEDURE_SLOTS];
   const zip_procedure_t *procedures[ZIP_PROCEDURE_SLOTS];
+  const zip_procedure_t *control;
 } zip_procedure_table_t;
+
+extern const zip_procedure_t zip_control;
 
 bool zip_procedure_add(zip_procedure_table_t *table, word_t functor,
                        const zip_procedure_t *procedure);

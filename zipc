@@ -4,6 +4,7 @@
 # for -r (default build/zip), and ZIPC_TMP, a temporary image for -r.
 root=$(dirname "$0")
 export ZIP="${ZIP:-$root/build/zip}"
+export ZIPC_LIB="${ZIPC_LIB:-$root/lib}"
 ZIPC_TMP=$(mktemp "${TMPDIR:-/tmp}/zipc.XXXXXX") || exit 1
 export ZIPC_TMP
 trap 'rm -f "$ZIPC_TMP"' EXIT

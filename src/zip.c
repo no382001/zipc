@@ -61,19 +61,6 @@ word_t zip_dereference(word_t w) {
   return w;
 }
 
-// After a cut, drops the trail entries made since the newest remaining choice
-// point for variables no older than it
-static void tidy_trail(zip_machine_t *m) {
-  word_t **from = m->backtrack_frame != NULL
-                      ? (word_t **)m->backtrack_frame[FRAME_TRAIL_MARK]
-                      : m->trail;
-  word_t **to = from;
-  for (word_t **p = from; p < m->trail_top; p++)
-    if (older_than_choice(m, *p))
-      *to++ = *p;
-  m->trail_top = to;
-}
-
 // Moves the unbound frame variable *w to a new global cell, and makes *w a
 // reference to it.
 static bool globalize(zip_machine_t *m, word_t *w) {
@@ -122,6 +109,8 @@ const zip_procedure_t *zip_procedure_find(const zip_procedure_table_t *table,
   return NULL;
 }
 
+const zip_procedure_t zip_control = {"control construct", 0, NULL, NULL};
+
 bool zip_call(zip_machine_t *m, word_t *arguments) {
   (void)arguments;
   m->error = "$call/1 run outside zip_run";
@@ -149,6 +138,11 @@ static const zip_procedure_t *resolve_call(zip_machine_t *m,
     }
     procedure =
         functor != 0 ? zip_procedure_find(m->procedures, functor) : NULL;
+    if (procedure == &zip_control) {
+      procedure = m->procedures->control;
+      arguments[0] = goal;
+      break;
+    }
     if (procedure == NULL) {
       m->error = "existence error: procedure";
       return NULL;

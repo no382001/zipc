@@ -25,6 +25,19 @@ static bool older_than_choice(const zip_machine_t *m, const word_t *p) {
          (is_local(m, p) ? p < b : p < (word_t *)b[FRAME_GLOBAL_MARK]);
 }
 
+// After a cut, drops the trail entries made since the newest remaining choice
+// point for variables no older than it
+static void tidy_trail(zip_machine_t *m) {
+  word_t **from = m->backtrack_frame != NULL
+                      ? (word_t **)m->backtrack_frame[FRAME_TRAIL_MARK]
+                      : m->trail;
+  word_t **to = from;
+  for (word_t **p = from; p < m->trail_top; p++)
+    if (older_than_choice(m, *p))
+      *to++ = *p;
+  m->trail_top = to;
+}
+
 static bool bind(zip_machine_t *m, word_t *variable, word_t value) {
   *variable = value;
   if (older_than_choice(m, variable)) {

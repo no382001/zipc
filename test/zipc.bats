@@ -672,3 +672,88 @@ OUT
    X = f(2), Y = 2.
 OUT
 }
+
+@test "call/1 runs conjunctions, disjunctions, if-then-else, negation and cut" {
+    run_program control <<'OUT'
+?- call(colour(X)).
+   X = red
+;  X = green
+;  X = blue.
+?- call((colour(X),X=green)).
+   X = green
+;  false.
+?- call((X=1;X=2)).
+   X = 1
+;  X = 2.
+?- call((colour(X)->Y=yes;Y=no)).
+   X = red, Y = yes.
+?- call((colour(nope)->Y=yes;Y=no)).
+   Y = no.
+?- call((colour(X)->true)).
+   X = red.
+?- call((colour(nope)->true)).
+   false.
+?- call(\+colour(nope)).
+   true.
+?- call(\+colour(red)).
+   false.
+?- call((colour(X),!)).
+   X = red.
+?- colour(X),call(!).
+   X = red
+;  X = green
+;  X = blue.
+?- call((colour(X),!;X=other)).
+   X = red.
+?- call((colour(X),(X=green->!;fail))).
+   X = green.
+?- call((colour(X),call(!))).
+   X = red
+;  X = green
+;  X = blue.
+?- call((colour(X),!->Y=X;Y=none)).
+   X = red, Y = red.
+?- call(\+ (colour(X),!,X=green)).
+   X = _G6.
+?- call(true).
+   true.
+?- call(fail).
+   false.
+?- call1((X=a;X=b)).
+   X = a
+;  X = b.
+?- call1(call((X=a;X=b))).
+   X = a
+;  X = b.
+?- call1(call1(colour(X))).
+   X = red
+;  X = green
+;  X = blue.
+?- '$call'((X=1;X=2)).
+   X = 1
+;  X = 2.
+OUT
+}
+
+@test "call/1 raises errors" {
+    check() {
+        printf 'colour(red).\ncall1(G) :- call(G).\n?- %s.\n' "$1" > "$T/e.pl"
+        run --separate-stderr "$ZIPC" -r "$T/e.pl"
+        [ "$status" -eq 1 ]
+        [ "${lines[1]}" = "   error: $2" ]
+    }
+    check "call1(G)" "instantiation error"
+    check "call1(1)" "type error: callable"
+    check "call1((colour(red), 1))" "type error: callable"
+    check "call1((fail ; G))" "instantiation error"
+    check "call1(nosuch)" "existence error: procedure"
+}
+
+@test "the library goes into an image only if the program calls it" {
+    printf 'p.\n?- p.\n' > "$T/p.pl"
+    printf 'p.\n?- call((p ; p)).\n' > "$T/q.pl"
+    "$ZIPC" "$T/p.pl" "$T/p.bin"
+    "$ZIPC" "$T/q.pl" "$T/q.bin"
+    ! grep -aq call_body "$T/p.bin"
+    grep -aq call_body "$T/q.bin"
+}

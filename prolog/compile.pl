@@ -92,7 +92,7 @@ unsupported(E, Bad) :-
 control((;)/2).
 control((->)/2).
 control((\+)/1).
-control(call/_).
+control(call/N) :- N > 1.
 
 ?- catch(supported((X is Y + 1, X < 300), t), error(E, _), true).
    true.
@@ -175,18 +175,19 @@ clause_parts((Head :- Body0), Head, Body) :- !, direct_calls(Body0, Body).
 clause_parts(Head, Head, true).
 
 %% direct_calls(+Body0, -Body) is det.
-%  Body is Body0 with each '$call'(G) whose G is known at compile time
-%  replaced by G, so that it compiles to a direct call.
+%  Body is Body0 with each '$call'(G) and call(G) whose G is known at compile
+%  time replaced by G, so that it compiles to a direct call.
 direct_calls(G0, G) :- var(G0), !, G = G0.
 direct_calls((A0, B0), (A, B)) :- !, direct_calls(A0, A), direct_calls(B0, B).
 direct_calls('$call'(G0), G) :- direct_goal(G0), !, direct_calls(G0, G).
+direct_calls(call(G0), G) :- direct_goal(G0), !, direct_calls(G0, G).
 direct_calls(G, G).
 
 direct_goal(G) :-
     callable(G), G \= [_|_], G \== !, G \== true,
     functor(G, F, N), F/N \== (',')/2, \+ control(F/N).
 
-?- direct_calls((p(X), '$call'(q(X)), '$call'('$call'(r))), B).
+?- direct_calls((p(X), '$call'(q(X)), call('$call'(r))), B).
    B = (p(X), q(X), r).
 ?- direct_calls(('$call'(G), '$call'(!), '$call'((a ; b)), '$call'([a])), B).
    B = ('$call'(G), '$call'(!), '$call'((a ; b)), '$call'([a])).

@@ -261,6 +261,32 @@ static bool index_procedure(reader_t *r, const zip_procedure_t *procedure) {
   return true;
 }
 
+static bool index_control(reader_t *r) {
+  static const struct {
+    const char *name;
+    uint8_t arity;
+  } constructs[] = {{",", 2}, {";", 2},    {"->", 2},  {"\\+", 1},
+                    {"!", 0}, {"true", 0}, {"fail", 0}};
+  zip_procedure_table_t *table = &r->image->procedure_table;
+  uint32_t atom;
+  if (zip_atom_intern(&r->image->atoms, "$call_control", 13, false, &atom) ==
+      ATOM_FULL)
+    return fail(r, "too many atoms");
+  table->control = zip_procedure_find(table, MAKE_FUNCTOR(atom, 1));
+  if (table->control == NULL)
+    return true;
+  for (size_t i = 0; i < sizeof constructs / sizeof constructs[0]; i++) {
+    const char *name = constructs[i].name;
+    if (zip_atom_intern(&r->image->atoms, name, strlen(name), false, &atom) ==
+        ATOM_FULL)
+      return fail(r, "too many atoms");
+    if (!zip_procedure_add(table, MAKE_FUNCTOR(atom, constructs[i].arity),
+                           &zip_control))
+      return fail(r, "too many procedures");
+  }
+  return true;
+}
+
 static bool read_query(reader_t *r, zip_query_t *query) {
   if (!read_string(r, &query->text) || !read_u8(r, &query->variable_count))
     return false;
@@ -333,6 +359,8 @@ bool zip_load(zip_image_t *image, const uint8_t *bytes, size_t length) {
   for (uint16_t i = 0; i < procedure_count; i++)
     if (!index_procedure(&r, &image->procedures[i]))
       return false;
+  if (!index_control(&r))
+    return false;
   for (uint16_t i = 0; i < query_count; i++)
     if (!read_query(&r, &image->queries[i]))
       return false;

@@ -5,6 +5,7 @@
 :- use_module(library(pairs)).
 :- use_module(library(dcgs)).
 :- use_module(library(lambda)).
+:- use_module(library(os)).
 :- use_module('../build/gen/gen').
 :- use_module(log).
 :- use_module(consult).
@@ -25,10 +26,55 @@ build(Source, Dump, Color, Image) :-
     step("compile", "~d clauses, ~d queries", [NC, NQ]),
     (   Dump == true -> dump_program(Clauses, Goals, Color) ; true ),
     (   Image == none -> true
-    ;   maplist(\ (C-_)^compile_clause(C), Clauses, Pairs),
-        group_pairs_by_key(Pairs, Procedures), % the clauses of a procedure must be together
+    ;   compile_clauses(Clauses, Procedures0),
         maplist(compile_goal, Goals, Queries),
+        link(Procedures0, Queries, Procedures),
         write_image(Procedures, Queries, Image)
+    ).
+
+compile_clauses(Clauses, Procedures) :-
+    maplist(\ (C-_)^compile_clause(C), Clauses, Pairs),
+    group_pairs_by_key(Pairs, Procedures). % the clauses of a procedure must be together
+
+%% link(+Procedures0, +Queries, -Procedures) is det.
+%  Procedures are Procedures0 and the procedures of the library that they or
+%  Queries call, directly or through other library procedures, and do not
+%  define. The library is lib/lib.pl, in the directory $ZIPC_LIB.
+link(Ps0, Qs, Ps) :-
+    phrase((procedures_calls(Ps0), queries_calls(Qs)), Calls),
+    pairs_keys(Calls, Called0),
+    foldl(implied_calls, Called0, Called0, Called),
+    pairs_keys(Ps0, Defined),
+    (   member(P, Called), \+ memberchk(P, Defined), \+ gen:builtin(P, _)
+    ->  library_procedures(Lib),
+        needed(Called, Defined, Lib, [], Added),
+        append(Ps0, Added, Ps)
+    ;   Ps = Ps0
+    ).
+
+% A goal that call/1 or '$call'/1 runs may be a control construct, which the
+% VM hands to '$call_control'/1.
+implied_calls(P, Cs, Cs1) :-
+    (   memberchk(P, [call/1, '$call'/1]) -> Cs1 = ['$call_control'/1|Cs] ; Cs1 = Cs ).
+
+library_procedures(Lib) :-
+    (   getenv("ZIPC_LIB", Dir)
+    ->  append(Dir, "/lib.pl", Path),
+        atom_chars(Source, Path),
+        read_file(Source, Clauses, _),
+        compile_clauses(Clauses, Lib)
+    ;   Lib = []
+    ).
+
+needed([], _, _, Added0, Added) :- reverse(Added0, Added).
+needed([P|Ps], Have, Lib, Added0, Added) :-
+    (   \+ memberchk(P, Have), memberchk(P-Cs, Lib)
+    ->  phrase(clauses_calls(Cs, "lib"), Calls),
+        pairs_keys(Calls, New),
+        append(New, Ps, Ps1),
+        foldl(implied_calls, New, Ps1, Ps2),
+        needed(Ps2, [P|Have], Lib, [P-Cs|Added0], Added)
+    ;   needed(Ps, Have, Lib, Added0, Added)
     ).
 
 %% assemble(+Asm, +Image) is det.
