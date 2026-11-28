@@ -297,6 +297,194 @@ static bool callable(zip_machine_t *m, word_t *arguments) {
   return true;
 }
 
+static bool is_compound(word_t w) { return TAG(w) == TAG_COMPOUND; }
+
+static bool var_builtin(zip_machine_t *m, word_t *arguments) {
+  (void)m;
+  return TAG(zip_dereference(arguments[0])) == TAG_REFERENCE;
+}
+
+static bool nonvar_builtin(zip_machine_t *m, word_t *arguments) {
+  (void)m;
+  return TAG(zip_dereference(arguments[0])) != TAG_REFERENCE;
+}
+
+static bool atom_builtin(zip_machine_t *m, word_t *arguments) {
+  (void)m;
+  return TAG(zip_dereference(arguments[0])) == TAG_ATOM;
+}
+
+static bool integer_builtin(zip_machine_t *m, word_t *arguments) {
+  (void)m;
+  return TAG(zip_dereference(arguments[0])) == TAG_INTEGER;
+}
+
+static bool atomic_builtin(zip_machine_t *m, word_t *arguments) {
+  (void)m;
+  word_t w = zip_dereference(arguments[0]);
+  return TAG(w) == TAG_ATOM || TAG(w) == TAG_INTEGER;
+}
+
+static bool compound_builtin(zip_machine_t *m, word_t *arguments) {
+  (void)m;
+  return is_compound(zip_dereference(arguments[0]));
+}
+
+static bool callable_builtin(zip_machine_t *m, word_t *arguments) {
+  (void)m;
+  word_t w = zip_dereference(arguments[0]);
+  return TAG(w) == TAG_ATOM || is_compound(w);
+}
+
+// Brent's cycle check, so that a cyclic list fails instead of hanging.
+static bool is_list_builtin(zip_machine_t *m, word_t *arguments) {
+  (void)m;
+  word_t t = zip_dereference(arguments[0]), mark = t;
+  for (size_t steps = 0, power = 1;; steps++) {
+    if (t == ATOM_NIL)
+      return true;
+    if (!is_compound(t) || IS_STRUCTURE(t))
+      return false;
+    t = zip_dereference(POINTER(t)[1]);
+    if (t == mark)
+      return false;
+    if (steps == power) {
+      mark = t;
+      power *= 2;
+      steps = 0;
+    }
+  }
+}
+
+static size_t arity_of(word_t w) {
+  return IS_STRUCTURE(w) ? FUNCTOR_ARITY(POINTER(w)[0]) : 2;
+}
+
+static word_t *arguments_of(word_t w) {
+  return IS_STRUCTURE(w) ? POINTER(w) + 1 : POINTER(w);
+}
+
+// TODO: very naive
+static bool ground(word_t t) {
+  for (;;) {
+    t = zip_dereference(t);
+    if (TAG(t) == TAG_REFERENCE)
+      return false;
+    if (!is_compound(t))
+      return true;
+    size_t n = arity_of(t);
+    word_t *a = arguments_of(t);
+    for (size_t i = 0; i + 1 < n; i++)
+      if (!ground(a[i]))
+        return false;
+    t = a[n - 1];
+  }
+}
+
+static bool ground_builtin(zip_machine_t *m, word_t *arguments) {
+  (void)m;
+  return ground(arguments[0]);
+}
+
+static int rank(word_t w) {
+  switch (TAG(w)) {
+  case TAG_REFERENCE:
+    return 0;
+  case TAG_INTEGER:
+    return 1;
+  case TAG_ATOM:
+    return 2;
+  default:
+    return 3;
+  }
+}
+
+static int sign(intptr_t d) { return (d > 0) - (d < 0); }
+
+static const char *name_of(const zip_machine_t *m, word_t w) {
+  if (TAG(w) == TAG_ATOM)
+    return zip_atom_name(m->atoms, ATOM_INDEX(w));
+  return IS_STRUCTURE(w) ? zip_atom_name(m->atoms, FUNCTOR_ATOM(POINTER(w)[0]))
+                         : ".";
+}
+
+static int compare_terms(const zip_machine_t *m, word_t a, word_t b) {
+  for (;;) {
+    a = zip_dereference(a);
+    b = zip_dereference(b);
+    if (a == b)
+      return 0;
+    int d = rank(a) - rank(b);
+    if (d != 0)
+      return sign(d);
+    switch (TAG(a)) {
+    case TAG_REFERENCE:
+      return POINTER(a) < POINTER(b) ? -1 : 1;
+    case TAG_INTEGER:
+      return INTEGER_VALUE(a) < INTEGER_VALUE(b) ? -1 : 1;
+    case TAG_ATOM:
+      return sign(strcmp(name_of(m, a), name_of(m, b)));
+    }
+    size_t n = arity_of(a), nb = arity_of(b);
+    if (n != nb)
+      return n < nb ? -1 : 1;
+    if ((d = strcmp(name_of(m, a), name_of(m, b))) != 0)
+      return sign(d);
+    word_t *x = arguments_of(a), *y = arguments_of(b);
+    for (size_t i = 0; i + 1 < n; i++)
+      if ((d = compare_terms(m, x[i], y[i])) != 0)
+        return d;
+    a = x[n - 1];
+    b = y[n - 1];
+  }
+}
+
+static bool equal(zip_machine_t *m, word_t *arguments) {
+  return compare_terms(m, arguments[0], arguments[1]) == 0;
+}
+
+static bool not_equal(zip_machine_t *m, word_t *arguments) {
+  return compare_terms(m, arguments[0], arguments[1]) != 0;
+}
+
+static bool before(zip_machine_t *m, word_t *arguments) {
+  return compare_terms(m, arguments[0], arguments[1]) < 0;
+}
+
+static bool after(zip_machine_t *m, word_t *arguments) {
+  return compare_terms(m, arguments[0], arguments[1]) > 0;
+}
+
+static bool not_after(zip_machine_t *m, word_t *arguments) {
+  return compare_terms(m, arguments[0], arguments[1]) <= 0;
+}
+
+static bool not_before(zip_machine_t *m, word_t *arguments) {
+  return compare_terms(m, arguments[0], arguments[1]) >= 0;
+}
+
+static bool compare_builtin(zip_machine_t *m, word_t *arguments) {
+  word_t order = zip_dereference(arguments[0]);
+  if (TAG(order) != TAG_REFERENCE) {
+    if (TAG(order) != TAG_ATOM)
+      return zip_type_error(m, "atom", order);
+    const char *name = zip_atom_name(m->atoms, ATOM_INDEX(order));
+    if (strcmp(name, "<") != 0 && strcmp(name, "=") != 0 &&
+        strcmp(name, ">") != 0)
+      return zip_domain_error(m, "order", order);
+  }
+  int d = compare_terms(m, arguments[1], arguments[2]);
+  uint32_t index;
+  if (zip_intern(m,
+                 d < 0   ? "<"
+                 : d > 0 ? ">"
+                         : "=",
+                 1, false, &index) == ATOM_FULL)
+    return m->error == NULL && m->overflow == ZIP_OVERFLOW_NONE &&
+           zip_resource_error(m, "atoms");
+  return unify(m, order, MAKE_ATOM(index));
+}
+
 const zip_procedure_t zip_builtins[] = {
     {"atom_codes", 2, NULL, atom_codes},
     {"number_codes", 2, NULL, number_codes},
@@ -310,6 +498,23 @@ const zip_procedure_t zip_builtins[] = {
     {"throw", 1, NULL, throw_builtin},
     {"$catch_exit", 1, NULL, catch_exit},
     {"$caught", 0, NULL, caught},
+    {"var", 1, NULL, var_builtin},
+    {"nonvar", 1, NULL, nonvar_builtin},
+    {"atom", 1, NULL, atom_builtin},
+    {"integer", 1, NULL, integer_builtin},
+    {"number", 1, NULL, integer_builtin},
+    {"atomic", 1, NULL, atomic_builtin},
+    {"compound", 1, NULL, compound_builtin},
+    {"callable", 1, NULL, callable_builtin},
+    {"is_list", 1, NULL, is_list_builtin},
+    {"ground", 1, NULL, ground_builtin},
+    {"==", 2, NULL, equal},
+    {"\\==", 2, NULL, not_equal},
+    {"@<", 2, NULL, before},
+    {"@>", 2, NULL, after},
+    {"@=<", 2, NULL, not_after},
+    {"@>=", 2, NULL, not_before},
+    {"compare", 3, NULL, compare_builtin},
 };
 
 const size_t zip_builtin_count = sizeof zip_builtins / sizeof zip_builtins[0];

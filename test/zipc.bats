@@ -974,6 +974,86 @@ OUT
 OUT
 }
 
+@test "type checks and the standard order of terms" {
+    run_program types <<'OUT'
+?- t(V),var(V).
+   V = _G0
+;  false.
+?- t(V),nonvar(V),integer(V).
+   V = 1
+;  V = -3
+;  false.
+?- t(V),atom(V).
+   V = a
+;  V = []
+;  V = 'hello world'
+;  false.
+?- t(V),atomic(V).
+   V = 1
+;  V = -3
+;  V = a
+;  V = []
+;  V = 'hello world'
+;  false.
+?- t(V),compound(V).
+   V = f(x)
+;  V = [1,2]
+;  V = g(_G25)
+;  V = [a,b]
+;  false.
+?- t(V),callable(V).
+   V = a
+;  V = []
+;  V = 'hello world'
+;  V = f(x)
+;  V = [1,2]
+;  V = g(_G25)
+;  V = [a,b]
+;  false.
+?- t(V),is_list(V).
+   V = []
+;  V = [1,2]
+;  V = [a,b]
+;  false.
+?- t(V),ground(V).
+   V = 1
+;  V = -3
+;  V = a
+;  V = []
+;  V = 'hello world'
+;  V = f(x)
+;  V = [1,2]
+;  V = [a,b]
+;  false.
+?- t(V),number(V).
+   V = 1
+;  V = -3
+;  false.
+?- X=[a|X],is_list(X).
+   false.
+?- a==a,\+a==b,f(X)==f(X),\+f(X)==f(Y),X\==Y.
+   X = _G1, Y = _L9.
+?- a\=b,\+a\=a,\+f(X)\=f(1),var(X).
+   X = _L8.
+?- compare(O,1,a),compare(P,a,b),compare(Q,f(a),g),compare(R,X,1),compare(S,f(a,b),f(a,c)),compare(T,x,x).
+   O = <, P = <, Q = >, R = <, X = _L12, S = <, T = =.
+?- compare(O,[1],f(1)),compare(P,[1],[1]),compare(Q,2,10),compare(R,-1,0),compare(S,abc,abd),compare(U,zz,'Za').
+   O = >, P = =, Q = <, R = <, S = <, U = >.
+?- X@<1,1@<a,a@<f(A),\+b@<a,a@=<a,b@>=a,b@>a.
+   X = _L8, A = _G1.
+?- compare(<,1,2).
+   true.
+?- compare(=,1,2).
+   false.
+?- catch(compare(foo,1,2),E,true).
+   E = error(domain_error(order,foo),compare/3).
+?- catch(compare(1,1,2),E,true).
+   E = error(type_error(atom,1),compare/3).
+?- compare(O,f(X,Y),f(X,Z)).
+   O = <, X = _G1, Y = _G2, Z = _G5.
+OUT
+}
+
 @test "the library goes into an image only if the program calls it" {
     printf 'p.\n?- p.\n' > "$T/p.pl"
     printf 'p.\nc(G) :- call(G).\n?- c((p ; p)).\n' > "$T/q.pl"

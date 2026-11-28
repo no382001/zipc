@@ -44,6 +44,8 @@ void zip_intern_error_atoms(zip_machine_t *m) {
       "global_stack",
       "local_stack",
       "trail",
+      "domain_error",
+      "order",
   };
   uint32_t index;
   for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
@@ -161,6 +163,10 @@ bool zip_existence_error(zip_machine_t *m, word_t goal) {
   if (!structure(m, "error", 2, arguments, &m->ball))
     m->ball = 0;
   return false;
+}
+
+bool zip_domain_error(zip_machine_t *m, const char *domain, word_t culprit) {
+  return throw_formal2(m, "domain_error", domain, culprit);
 }
 
 bool zip_representation_error(zip_machine_t *m, const char *what) {

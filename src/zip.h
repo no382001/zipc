@@ -247,6 +247,7 @@ void zip_intern_error_atoms(zip_machine_t *m);
 bool zip_throw(zip_machine_t *m, word_t ball);
 bool zip_instantiation_error(zip_machine_t *m);
 bool zip_type_error(zip_machine_t *m, const char *type, word_t culprit);
+bool zip_domain_error(zip_machine_t *m, const char *domain, word_t culprit);
 bool zip_evaluable_error(zip_machine_t *m, word_t culprit);
 bool zip_existence_error(zip_machine_t *m, word_t goal);
 bool zip_representation_error(zip_machine_t *m, const char *what);
