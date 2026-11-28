@@ -1,5 +1,7 @@
-#include "zip.h"
+#include <string.h>
+
 #include "unify.h"
+#include "zip.h"
 
 #define DISPATCH(mode, opcode) (((uint32_t)(mode) << 6) | (uint32_t)(opcode))
 #define ANY_MODE(opcode)                                                       \
@@ -113,7 +115,7 @@ const zip_procedure_t zip_control = {"control construct", 0, NULL, NULL};
 
 bool zip_call(zip_machine_t *m, word_t *arguments) {
   (void)arguments;
-  m->error = "$call/1 run outside zip_run";
+  m->error = "call/1 run outside zip_run";
   return false;
 }
 
@@ -128,10 +130,10 @@ static const zip_procedure_t *resolve_call(zip_machine_t *m,
     } else if (TAG(goal) == TAG_COMPOUND && IS_STRUCTURE(goal)) {
       functor = POINTER(goal)[0];
     } else if (TAG(goal) == TAG_REFERENCE) {
-      m->error = "instantiation error";
+      zip_instantiation_error(m);
       return NULL;
     } else if (TAG(goal) == TAG_INTEGER) {
-      m->error = "type error: callable";
+      zip_type_error(m, "callable", goal);
       return NULL;
     } else {
       functor = 0;
@@ -144,7 +146,7 @@ static const zip_procedure_t *resolve_call(zip_machine_t *m,
       break;
     }
     if (procedure == NULL) {
-      m->error = "existence error: procedure";
+      zip_existence_error(m, goal);
       return NULL;
     }
     for (uint8_t i = 0; i < procedure->arity; i++)
@@ -214,14 +216,18 @@ static bool enter_procedure(zip_machine_t *m, word_t *f,
   return true;
 }
 
+static void undo_trail(zip_machine_t *m, word_t **mark) {
+  while (m->trail_top > mark) {
+    word_t *variable = *--m->trail_top;
+    *variable = MAKE_REFERENCE(variable);
+  }
+}
+
 static bool backtrack(zip_machine_t *m) {
   while (m->backtrack_frame != NULL) {
     word_t *f = m->backtrack_frame;
 
-    while (m->trail_top > (word_t **)f[FRAME_TRAIL_MARK]) {
-      word_t *variable = *--m->trail_top;
-      *variable = MAKE_REFERENCE(variable);
-    }
+    undo_trail(m, (word_t **)f[FRAME_TRAIL_MARK]);
     m->global_top = (word_t *)f[FRAME_GLOBAL_MARK];
     m->backtrack_frame = (word_t *)f[FRAME_PREVIOUS_CHOICE];
     if (enter_procedure(m, f, (const zip_clause_t *)f[FRAME_ALTERNATIVE]))
@@ -261,18 +267,135 @@ void zip_initialize(zip_machine_t *m, const zip_clause_t *query) {
   m->trail_top = m->trail;
   m->scratchpad_top = m->scratchpad;
   m->error = NULL;
+  m->ball = 0;
+  m->caught = false;
+  m->builtin = NULL;
 }
 
 word_t zip_query_variable(const zip_machine_t *m, uint8_t slot) {
   return m->local_stack[slot];
 }
 
-// Tags r as an integer word; false, with m->error set, if it does not fit.
+static bool in_block(const word_t *p, const word_t *block, const word_t *end) {
+  return p >= block && p < end;
+}
+
+// Binding each variable to its copy until done keeps shared variables shared.
+static bool copy_ball(zip_machine_t *m, word_t ball, word_t **block) {
+  word_t *start = m->global_top;
+  word_t **bound = m->trail_top;
+  word_t **trail_end = m->trail + ZIP_TRAIL_WORDS;
+  if (new_global(m, 1) == NULL)
+    return false;
+  *start = ball;
+  bool ok = true;
+  for (word_t *scan = start; ok && scan < m->global_top; scan++) {
+    word_t w = zip_dereference(*scan);
+    if (TAG(w) == TAG_REFERENCE &&
+        !in_block(POINTER(w), start, m->global_top)) {
+      word_t *v = new_global(m, 1);
+      if (v == NULL || bound == trail_end) {
+        m->error = "no room to copy a thrown ball";
+        ok = false;
+        break;
+      }
+      *v = MAKE_REFERENCE(v);
+      *POINTER(w) = MAKE_REFERENCE(v);
+      *bound++ = POINTER(w);
+      w = MAKE_REFERENCE(v);
+    } else if (TAG(w) == TAG_COMPOUND &&
+               !in_block(POINTER(w), start, m->global_top)) {
+      word_t *p = POINTER(w);
+      size_t size = IS_FUNCTOR(p[0]) ? FUNCTOR_ARITY(p[0]) + 1 : 2;
+      word_t *q = new_global(m, size);
+      if (q == NULL) {
+        ok = false;
+        break;
+      }
+      memcpy(q, p, size * sizeof *p);
+      w = MAKE_COMPOUND(q);
+    }
+    *scan = w;
+  }
+  for (word_t **v = m->trail_top; v < bound; v++)
+    **v = MAKE_REFERENCE(*v);
+  *block = start;
+  return ok;
+}
+
+static void slide_ball(zip_machine_t *m, word_t **block, word_t *to) {
+  word_t *from = *block;
+  size_t size = (size_t)(m->global_top - from);
+  if (to != from) {
+    memmove(to, from, size * sizeof *from);
+    uintptr_t shift = (uintptr_t)(from - to) * sizeof *from;
+    for (word_t *p = to; p < to + size; p++)
+      if (TAG(*p) == TAG_REFERENCE || TAG(*p) == TAG_COMPOUND)
+        *p -= shift;
+  }
+  m->global_top = to + size;
+  *block = to;
+}
+
+static bool is_catch(const word_t *f) {
+  const zip_procedure_t *p = ((const zip_clause_t *)f[FRAME_CLAUSE])->procedure;
+  return p->arity == 3 && p->builtin == NULL && strcmp(p->name, "catch") == 0;
+}
+
+// A catch/3 whose goal has exited is no longer in the continuation chain.
+static bool is_running(const zip_machine_t *m, const word_t *f) {
+  for (const word_t *c = m->current_frame; c != NULL;
+       c = (const word_t *)c[FRAME_CONTINUATION_FRAME])
+    if (c == f)
+      return true;
+  return false;
+}
+
+// False leaves the uncaught ball in m->ball, unless m->error is set.
+static bool unwind(zip_machine_t *m) {
+  word_t ball = zip_dereference(m->ball);
+  m->ball = 0;
+  // An atomic ball needs no copy, and so no room on the global stack.
+  bool atomic = TAG(ball) == TAG_ATOM || TAG(ball) == TAG_INTEGER;
+  word_t *block = &ball;
+  if (!atomic && !copy_ball(m, ball, &block))
+    return false;
+
+  for (word_t *f = m->backtrack_frame; f != NULL;
+       f = (word_t *)f[FRAME_PREVIOUS_CHOICE]) {
+    undo_trail(m, (word_t **)f[FRAME_TRAIL_MARK]);
+    if (!is_catch(f) || !is_running(m, f))
+      continue;
+    word_t *mark = (word_t *)f[FRAME_GLOBAL_MARK];
+    if (atomic)
+      m->global_top = mark;
+    else
+      slide_ball(m, &block, mark);
+    // Counting the ball as older than f undoes a failed unify in it too.
+    m->backtrack_frame = f;
+    f[FRAME_GLOBAL_MARK] = (word_t)m->global_top;
+    bool unified = unify(m, f[FRAME_ARGUMENTS + 1], block[0]);
+    f[FRAME_GLOBAL_MARK] = (word_t)mark;
+    if (m->error != NULL)
+      return false;
+    if (unified) {
+      m->backtrack_frame = (word_t *)f[FRAME_PREVIOUS_CHOICE];
+      m->caught = true;
+      return enter_procedure(m, f, (const zip_clause_t *)f[FRAME_ALTERNATIVE]);
+    }
+    undo_trail(m, (word_t **)f[FRAME_TRAIL_MARK]);
+  }
+  m->backtrack_frame = NULL;
+  m->ball = block[0];
+  return false;
+}
+
+// Tags r as an integer word; false, with an error thrown, if it does not fit.
 static bool make_integer(zip_machine_t *m, intptr_t r, word_t *w) {
   *w = MAKE_INTEGER(r);
   if (INTEGER_VALUE(*w) != r) {
-    m->error = "integer overflow";
-    return false;
+    m->builtin = NULL;
+    return zip_evaluation_error(m, "int_overflow");
   }
   return true;
 }
@@ -520,10 +643,13 @@ zip_status_t zip_run(zip_machine_t *m) {
         const zip_procedure_t *procedure =
             m->clause->external_references[*m->program_counter++].procedure;
         word_t *f = m->callee_frame;
-        if (procedure->builtin == zip_call &&
-            (procedure = resolve_call(m, f + FRAME_ARGUMENTS)) == NULL)
-          goto fail;
+        if (procedure->builtin == zip_call) {
+          m->builtin = procedure;
+          if ((procedure = resolve_call(m, f + FRAME_ARGUMENTS)) == NULL)
+            goto fail;
+        }
         if (procedure->builtin != NULL) {
+          m->builtin = procedure;
           if (!procedure->builtin(m, f + FRAME_ARGUMENTS))
             goto fail;
           goto body;
@@ -538,12 +664,15 @@ zip_status_t zip_run(zip_machine_t *m) {
         const zip_procedure_t *procedure =
             m->clause->external_references[*m->program_counter++].procedure;
         m->program_counter++;
-        if (procedure->builtin == zip_call &&
-            (procedure = resolve_call(m, m->callee_frame + FRAME_ARGUMENTS)) ==
-                NULL)
-          goto fail;
+        if (procedure->builtin == zip_call) {
+          m->builtin = procedure;
+          procedure = resolve_call(m, m->callee_frame + FRAME_ARGUMENTS);
+          if (procedure == NULL)
+            goto fail;
+        }
         uint8_t arity = procedure->arity;
         if (procedure->builtin != NULL) {
+          m->builtin = procedure;
           if (!procedure->builtin(m, m->callee_frame + FRAME_ARGUMENTS))
             goto fail;
           goto exit;
@@ -571,9 +700,12 @@ zip_status_t zip_run(zip_machine_t *m) {
       ANY_MODE(OPCODE_PUSHVAR) : {
         word_t w = zip_dereference(m->current_frame[*m->program_counter++]);
         if (TAG(w) != TAG_INTEGER) {
-          m->error = TAG(w) == TAG_REFERENCE ? "instantiation error"
-                                             : "type error: evaluable";
-          return ZIP_ERROR;
+          m->builtin = NULL;
+          if (TAG(w) == TAG_REFERENCE)
+            zip_instantiation_error(m);
+          else
+            zip_evaluable_error(m, w);
+          goto fail;
         }
         c = (word_t)INTEGER_VALUE(w);
         goto push;
@@ -598,8 +730,9 @@ zip_status_t zip_run(zip_machine_t *m) {
                 ? __builtin_add_overflow(stack[sp - 2], stack[sp - 1], &r)
                 : __builtin_sub_overflow(stack[sp - 2], stack[sp - 1], &r);
         if (overflow) {
-          m->error = "integer overflow";
-          return ZIP_ERROR;
+          m->builtin = NULL;
+          zip_evaluation_error(m, "int_overflow");
+          goto fail;
         }
         stack[--sp - 1] = r;
         break;
@@ -607,13 +740,13 @@ zip_status_t zip_run(zip_machine_t *m) {
 
       ANY_MODE(OPCODE_ISVAR) : {
         if (!make_integer(m, stack[--sp], &c))
-          return ZIP_ERROR;
+          goto fail;
         if (!unify(m, m->current_frame[*m->program_counter++], c))
           goto fail;
         break;
       }
       ANY_MODE(OPCODE_ISFIRST)
-          : if (!make_integer(m, stack[--sp], &c)) return ZIP_ERROR;
+          : if (!make_integer(m, stack[--sp], &c)) goto fail;
       m->current_frame[*m->program_counter++] = c;
       break;
       ANY_MODE(OPCODE_ISVOID) : sp--;
@@ -672,6 +805,12 @@ zip_status_t zip_run(zip_machine_t *m) {
   fail:
     if (m->error != NULL)
       return ZIP_ERROR;
+    if (m->ball != 0) {
+      sp = 0;
+      if (!unwind(m))
+        return m->error != NULL ? ZIP_ERROR : ZIP_THROW;
+      continue;
+    }
     if (!backtrack(m))
       return ZIP_FAIL;
   }

@@ -4,7 +4,7 @@
 
 #define UNIFY_DEPTH 256
 
-static word_t *new_global(zip_machine_t *m, size_t count) {
+static inline word_t *new_global(zip_machine_t *m, size_t count) {
   if ((size_t)(m->global_stack + ZIP_GLOBAL_STACK_WORDS - m->global_top) <
       count) {
     m->error = "global stack overflow";
@@ -15,11 +15,11 @@ static word_t *new_global(zip_machine_t *m, size_t count) {
   return p;
 }
 
-static bool is_local(const zip_machine_t *m, const word_t *p) {
+static inline bool is_local(const zip_machine_t *m, const word_t *p) {
   return p >= m->local_stack && p < m->local_stack + ZIP_LOCAL_STACK_WORDS;
 }
 
-static bool older_than_choice(const zip_machine_t *m, const word_t *p) {
+static inline bool older_than_choice(const zip_machine_t *m, const word_t *p) {
   word_t *b = m->backtrack_frame;
   return b != NULL &&
          (is_local(m, p) ? p < b : p < (word_t *)b[FRAME_GLOBAL_MARK]);
@@ -27,7 +27,7 @@ static bool older_than_choice(const zip_machine_t *m, const word_t *p) {
 
 // After a cut, drops the trail entries made since the newest remaining choice
 // point for variables no older than it
-static void tidy_trail(zip_machine_t *m) {
+static inline void tidy_trail(zip_machine_t *m) {
   word_t **from = m->backtrack_frame != NULL
                       ? (word_t **)m->backtrack_frame[FRAME_TRAIL_MARK]
                       : m->trail;
@@ -38,7 +38,7 @@ static void tidy_trail(zip_machine_t *m) {
   m->trail_top = to;
 }
 
-static bool bind(zip_machine_t *m, word_t *variable, word_t value) {
+static inline bool bind(zip_machine_t *m, word_t *variable, word_t value) {
   *variable = value;
   if (older_than_choice(m, variable)) {
     if (m->trail_top == m->trail + ZIP_TRAIL_WORDS) {
@@ -50,7 +50,7 @@ static bool bind(zip_machine_t *m, word_t *variable, word_t value) {
   return true;
 }
 
-static bool unify(zip_machine_t *m, word_t a, word_t b) {
+static inline bool unify(zip_machine_t *m, word_t a, word_t b) {
   word_t pending[2 * UNIFY_DEPTH];
   size_t n = 0;
 

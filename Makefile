@@ -15,7 +15,7 @@ endif
 
 BUILD := build
 GEN   := $(BUILD)/gen
-VM    := src/zip.c src/builtin.c src/atoms.c
+VM    := src/zip.c src/builtin.c src/error.c src/atoms.c
 SRCS  := $(VM) src/image.c src/main.c
 HDRS  := src/zip.h src/image.h src/atoms.h src/unify.h
 PROLOG := zipc $(wildcard prolog/*.pl)

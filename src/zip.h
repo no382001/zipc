@@ -166,7 +166,9 @@ bool zip_procedure_add(zip_procedure_table_t *table, word_t functor,
 const zip_procedure_t *zip_procedure_find(const zip_procedure_table_t *table,
                                           word_t functor);
 
-typedef enum { ZIP_HALT, ZIP_FAIL, ZIP_ERROR } zip_status_t;
+// ZIP_THROW: a ball no catch/3 caught, in zip_machine_t.ball.
+// ZIP_ERROR: the machine cannot go on, for the reason in zip_machine_t.error.
+typedef enum { ZIP_HALT, ZIP_FAIL, ZIP_THROW, ZIP_ERROR } zip_status_t;
 
 typedef struct {
   zip_mode_t mode;
@@ -201,6 +203,9 @@ struct zip_machine {
   zip_context_t *scratchpad_top;
 
   const char *error;
+  word_t ball;                    // thrown and not yet caught, or 0
+  bool caught;                    // throw/1 is entering a catch's recovery
+  const zip_procedure_t *builtin; // the built-in running, for error contexts
 
   word_t local_stack[ZIP_LOCAL_STACK_WORDS];
   word_t global_stack[ZIP_GLOBAL_STACK_WORDS];
@@ -216,3 +221,13 @@ zip_status_t zip_redo(zip_machine_t *m);
 word_t zip_query_variable(const zip_machine_t *m, uint8_t slot);
 
 word_t zip_dereference(word_t w);
+
+bool zip_throw(zip_machine_t *m, word_t ball);
+bool zip_instantiation_error(zip_machine_t *m);
+bool zip_type_error(zip_machine_t *m, const char *type, word_t culprit);
+bool zip_evaluable_error(zip_machine_t *m, word_t culprit);
+bool zip_existence_error(zip_machine_t *m, word_t goal);
+bool zip_representation_error(zip_machine_t *m, const char *what);
+bool zip_evaluation_error(zip_machine_t *m, const char *what);
+bool zip_resource_error(zip_machine_t *m, const char *what);
+bool zip_syntax_error(zip_machine_t *m, const char *what);

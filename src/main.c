@@ -86,7 +86,14 @@ static void print_term(const zip_machine_t *m, word_t t) {
   case TAG_COMPOUND:
     if (IS_STRUCTURE(t)) {
       word_t *p = POINTER(t);
-      print_atom(zip_atom_name(&image.atoms, FUNCTOR_ATOM(p[0])));
+      const char *name = zip_atom_name(&image.atoms, FUNCTOR_ATOM(p[0]));
+      if (FUNCTOR_ARITY(p[0]) == 2 && strcmp(name, "/") == 0) {
+        print_term(m, p[1]);
+        putchar('/');
+        print_term(m, p[2]);
+        break;
+      }
+      print_atom(name);
       putchar('(');
       for (word_t i = 1; i <= FUNCTOR_ARITY(p[0]); i++) {
         if (i > 1)
@@ -111,6 +118,12 @@ static void print_term(const zip_machine_t *m, word_t t) {
     putchar(']');
     break;
   }
+}
+
+static uint32_t error_atom(void) {
+  uint32_t index;
+  zip_atom_intern(&image.atoms, "error", 5, false, &index);
+  return index;
 }
 
 static void print_answer(const zip_machine_t *m, const zip_query_t *q) {
@@ -151,6 +164,16 @@ static bool run_query(const zip_query_t *q) {
     case ZIP_FAIL:
       printf("%sfalse.\n", lead);
       return true;
+    case ZIP_THROW: {
+      // As Scryer Prolog prints it.
+      word_t ball = zip_dereference(m->ball);
+      bool error = TAG(ball) == TAG_COMPOUND && IS_STRUCTURE(ball) &&
+                   POINTER(ball)[0] == MAKE_FUNCTOR(error_atom(), 2);
+      printf("%s%s", lead, error ? "" : "throw(");
+      print_term(m, ball);
+      printf("%s.\n", error ? "" : ")");
+      return false;
+    }
     case ZIP_ERROR:
       printf("%serror: %s\n", lead, m->error);
       return false;

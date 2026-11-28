@@ -424,11 +424,11 @@ EOF2
     printf 'inc(X, Y) :- Y is X + 1.\n?- inc(X, Y).\n' > "$T/u.pl"
     run --separate-stderr "$ZIPC" -r "$T/u.pl"
     [ "$status" -eq 1 ]
-    [[ "$output" == *"error: instantiation error"* ]]
+    [[ "$output" == *"error(instantiation_error,"* ]]
     printf 'inc(X, Y) :- Y is X + 1.\n?- inc(a, Y).\n' > "$T/t.pl"
     run --separate-stderr "$ZIPC" -r "$T/t.pl"
     [ "$status" -eq 1 ]
-    [[ "$output" == *"error: type error: evaluable"* ]]
+    [[ "$output" == *"error(type_error(evaluable,a/0),"* ]]
 }
 
 @test "unsupported arithmetic is rejected at compile time" {
@@ -544,20 +544,20 @@ OUT
         printf '?- %s.\n' "$1" > "$T/e.pl"
         run --separate-stderr "$ZIPC" -r "$T/e.pl"
         [ "$status" -eq 1 ]
-        [ "${lines[1]}" = "   error: $2" ]
+        [ "${lines[1]}" = "   error($2)." ]
     }
-    check "number_codes(N, [0'1, 0'2, 0'a])" "syntax error: illegal_number"
-    check "number_codes(N, [0'1, 0'., 0'5])" "syntax error: illegal_number"
-    check "number_codes(N, [])" "syntax error: illegal_number"
-    check "number_codes(N, [0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9])" "integer overflow"
-    check "number_codes(N, L)" "instantiation error"
-    check "number_codes(a, L)" "type error: number"
-    check "atom_codes(A, L)" "instantiation error"
-    check "atom_codes(A, [0'a|_])" "instantiation error"
-    check "atom_codes(1, L)" "type error: atom"
-    check "atom_codes(A, foo)" "type error: list"
-    check "atom_codes(A, [a])" "type error: integer"
-    check "atom_codes(A, [0])" "representation error: character_code"
+    check "number_codes(N, [0'1, 0'2, 0'a])" "syntax_error(illegal_number),number_codes/2"
+    check "number_codes(N, [0'1, 0'., 0'5])" "syntax_error(illegal_number),number_codes/2"
+    check "number_codes(N, [])" "syntax_error(illegal_number),number_codes/2"
+    check "number_codes(N, [0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9, 0'9])" "evaluation_error(int_overflow),number_codes/2"
+    check "number_codes(N, L)" "instantiation_error,number_codes/2"
+    check "number_codes(a, L)" "type_error(number,a),number_codes/2"
+    check "atom_codes(A, L)" "instantiation_error,atom_codes/2"
+    check "atom_codes(A, [0'a|_])" "instantiation_error,atom_codes/2"
+    check "atom_codes(1, L)" "type_error(atom,1),atom_codes/2"
+    check "atom_codes(A, foo)" "type_error(list,foo),atom_codes/2"
+    check "atom_codes(A, [a])" "type_error(integer,a),atom_codes/2"
+    check "atom_codes(A, [0])" "representation_error(character_code),atom_codes/2"
 }
 
 @test "a built-in predicate cannot be defined" {
@@ -613,13 +613,13 @@ OUT
         printf 'colour(red).\ncall1(G) :- '"'"'$call'"'"'(G).\n?- %s.\n' "$1" > "$T/e.pl"
         run --separate-stderr "$ZIPC" -r "$T/e.pl"
         [ "$status" -eq 1 ]
-        [ "${lines[1]}" = "   error: $2" ]
+        [ "${lines[1]}" = "   error($2)." ]
     }
-    check "call1(G)" "instantiation error"
-    check "call1(1)" "type error: callable"
-    check "call1(nosuch)" "existence error: procedure"
-    check "call1(colour(a, b))" "existence error: procedure"
-    check "call1([a])" "existence error: procedure"
+    check "call1(G)" "instantiation_error,call/1"
+    check "call1(1)" "type_error(callable,1),call/1"
+    check "call1(nosuch)" "existence_error(procedure,nosuch/0),nosuch/0"
+    check "call1(colour(a, b))" "existence_error(procedure,colour/2),colour/2"
+    check "call1([a])" "existence_error(procedure,'.'/2),'.'/2"
 }
 
 @test "=/2 unifies its arguments" {
@@ -740,13 +740,94 @@ OUT
         printf 'colour(red).\ncall1(G) :- call(G).\n?- %s.\n' "$1" > "$T/e.pl"
         run --separate-stderr "$ZIPC" -r "$T/e.pl"
         [ "$status" -eq 1 ]
-        [ "${lines[1]}" = "   error: $2" ]
+        [ "${lines[1]}" = "   error($2)." ]
     }
-    check "call1(G)" "instantiation error"
-    check "call1(1)" "type error: callable"
-    check "call1((colour(red), 1))" "type error: callable"
-    check "call1((fail ; G))" "instantiation error"
-    check "call1(nosuch)" "existence error: procedure"
+    check "call1(G)" "instantiation_error,call/1"
+    check "call1(1)" "type_error(callable,1),call/1"
+    check "call1((colour(red), 1))" "type_error(callable,1),call/1"
+    check "call1((fail ; G))" "instantiation_error,call/1"
+    check "call1(nosuch)" "existence_error(procedure,nosuch/0),nosuch/0"
+}
+
+@test "catch/3 and throw/1" {
+    run_program catch <<'OUT'
+?- catch(throw(a),E,true).
+   E = a.
+?- catch(throw(f(X,Y,X)),E,true).
+   X = _G3, Y = _G4, E = f(_G11,_G12,_G11).
+?- catch(throw([1,2,f(A,A)]),[B,Two|T],true).
+   A = _G9, B = 1, Two = 2, T = [f(_G25,_G25)].
+?- catch(found,found(Y),true).
+   Y = green.
+?- catch(catch(throw(a),b,true),E,true).
+   E = a.
+?- catch(catch(throw(inner),outer,true),inner,Y=ok).
+   Y = ok.
+?- catch(catch(throw(a),E,throw(b(E))),F,true).
+   E = _G2, F = b(a).
+?- catch(colour(X),A,true).
+   X = red, A = _L9
+;  X = green, A = _L9
+;  X = blue, A = _L9.
+?- catch((colour(X),!),A,true).
+   X = red, A = _L9.
+?- catch((X=1;X=2),A,true).
+   X = 1, A = _L9
+;  X = 2, A = _L9.
+?- catch(throw(a),E,(X=1;X=2)).
+   E = a, X = 1
+;  E = a, X = 2.
+?- catch((X=a,throw(t)),t,true).
+   X = _G4.
+?- catch(throw(f(1)),f(X),true).
+   X = 1.
+?- catch((colour(X),throw(t(X))),t(Y),true).
+   X = _G4, Y = red.
+?- catch(q(X),b,Y=c).
+   X = red, Y = _G3
+;  X = green, Y = _G3
+;  X = _G1, Y = c.
+?- catch((catch(colour(X),A,Y=inner),throw(o)),o,Y=outer).
+   X = _G8, A = _G5, Y = outer.
+?- catch(colour(X),E,true),catch(throw(X),C,true).
+   X = red, E = _L9, C = red
+;  X = green, E = _L9, C = green
+;  X = blue, E = _L9, C = blue.
+?- catch(call((colour(X),throw(c(X)))),c(Y),true).
+   X = _G6, Y = red.
+?- call(catch(throw(a),E,true)).
+   E = a.
+?- catch(G,E,true).
+   G = _L8, E = error(instantiation_error,call/1).
+?- catch(throw(A),error(E,B),true).
+   A = _G1, E = instantiation_error, B = throw/1.
+?- catch(atom_codes(1,L),error(E,C),true).
+   L = _G2, E = type_error(atom,1), C = atom_codes/2.
+?- catch(nosuch,E,true).
+   E = error(existence_error(procedure,nosuch/0),nosuch/0).
+?- catch(inc(Y,X),error(E,A),true).
+   Y = _G1, X = _G2, E = instantiation_error, A = _G5.
+?- catch(inc(f(1),X),error(E,A),true).
+   X = _G2, E = type_error(evaluable,f/1), A = _G7.
+?- count(100000).
+   true.
+OUT
+}
+
+@test "a ball no catch/3 catches ends the query" {
+    check() {
+        printf 'colour(red).\n?- %s.\n' "$1" > "$T/u.pl"
+        run --separate-stderr "$ZIPC" -r "$T/u.pl"
+        [ "$status" -eq 1 ]
+        [ "${lines[1]}" = "   $2" ]
+    }
+    check "throw(x)" "throw(x)."
+    check "throw(f(X, [a]))" "throw(f(_G9,[a]))."
+    check "catch(throw(a), b, true)" "throw(a)."
+    check "catch(throw(a), E, throw(b(E)))" "throw(b(a))."
+    check "catch(true, _, true), throw(x)" "throw(x)."
+    check "catch(colour(X), _, true), throw(x)" "throw(x)."
+    check "throw(_)" "error(instantiation_error,throw/1)."
 }
 
 @test "the library goes into an image only if the program calls it" {
@@ -756,4 +837,8 @@ OUT
     "$ZIPC" "$T/q.pl" "$T/q.bin"
     ! grep -aq call_body "$T/p.bin"
     grep -aq call_body "$T/q.bin"
+    ! grep -aq catch "$T/q.bin"
+    printf 'p.\n?- catch(p, _, true).\n' > "$T/c.pl"
+    "$ZIPC" "$T/c.pl" "$T/c.bin"
+    grep -aq catch "$T/c.bin"
 }

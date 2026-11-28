@@ -1,1 +1,2 @@
 :- consult(call).
+:- consult(catch).
