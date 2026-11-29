@@ -1,9 +1,17 @@
-- trilog should drop the pico target, it can stay as an interpreter and even integrate this project as its runtime
-- this repo will take the pico target and sidestep dynamic compilation by running bytecode over the network on demand
-- keep Scryer for compilation, trilog could compile as well but Scryer has more libraries
-- TCP/IP stack on the rpi2040 running 9P
-- a compiled ZIP image can be copied and loaded over 9P like: `cp program.bin /mnt/pico/image`
-- a ZIP compiled bytecode validator will run throu it, checking for ZIP version and general compatibility (opcodes and board gpio capatibilties)
-- each board should have a queriable gpio table in prolog, so the sender knows what programs could work
-- there should be a file that you write your queries in, trilog's parse.c could be reused for this, it should be possible to run a query from a loaded image aswell
-- there should be an output file where you can stream ZIP's output
+basic plan:
+    - trilog should drop the pico target, it can stay as an interpreter and even integrate this project as its runtime
+    - this repo will take the pico target and sidestep dynamic compilation by running bytecode over the network on demand
+    - keep Scryer for compilation, trilog could compile as well but Scryer has more libraries
+    - TCP/IP stack on the rpi2040 running 9P
+    - a compiled ZIP image can be copied and loaded over 9P like: `cp program.bin /mnt/pico/image`
+    - a ZIP compiled bytecode validator will run throu it, checking for ZIP version and general compatibility (opcodes and board gpio capatibilties)
+    - each board should have a queriable gpio table in prolog, so the sender knows what programs could work
+    - there should be a file that you write your queries in, trilog's parse.c could be reused for this, it should be possible to run a query from a loaded image aswell
+    - there should be an output file where you can stream ZIP's output
+
+optimizations we can make today:
+    - ground terms in clause bodies go into the image once and the instruction points at them, instead of being rebuilt on the global stack on every call (`X = "abc"` builds 3 cons cells each time today)  literals will cost no RAM this way
+    - findall/3, and on its copy-out a `'$region'(G, X)` that runs G once, copies X out and resets the global stack: long deterministic loops then run in constant memory without a GC
+    - the compiler expands meta-calls whose goal it can see: `emit(Out, ("<li>", X))`, forall/2, once/1, maplist and call/N with a known closure become direct code; only goals built at run time need call/N
+    - single-character atoms inline, holding the code point in the atom word, as Scryer does: no atom table entry per character, and UTF-8 characters such as `└` cost nothing
+    - index DCG clauses on the first element of the list at compile time (SWI's deep indexing): all their first arguments are lists, so today every call to `route//1` leaves a choice point

@@ -164,7 +164,7 @@ EOF
     printf 'f :- g.\n?- f.\n' > "$T/u.pl"
     run --separate-stderr "$ZIPC" -r "$T/u.pl"
     [ "$status" -eq 1 ]
-    [[ "$stderr" == *"undefined procedure g/0"* ]]
+    [[ "$stderr" == *"it calls g/0, which is neither defined nor built in"* ]]
     [[ "$stderr" != *"run       "* ]]
     [ -z "$output" ]
 }
@@ -301,23 +301,23 @@ EOF
     [[ "$output" == *"domain_error(directive"* ]]
 }
 
-@test "undefined procedures are all listed with their callers" {
+@test "calls to undefined procedures are all listed with their callers" {
     printf 'f(X) :- g(X).\n?- h(1).\n?- f(1).\n' > "$T/u.pl"
     run --separate-stderr "$ZIPC" "$T/u.pl" "$T/u.bin"
     [ "$status" -eq 1 ]
-    [[ "$stderr" == *"undefined procedure g/1, called by f/1"* ]]
-    [[ "$stderr" == *"undefined procedure h/1, called by ?- h(1)."* ]]
-    [[ "$stderr" != *"f/1, called by"* ]]
+    [[ "$stderr" == *"zipc: cannot compile f/1: it calls g/1, which is neither defined nor built in"* ]]
+    [[ "$stderr" == *"zipc: cannot compile ?- h(1): it calls h/1, which is neither defined nor built in"* ]]
+    [[ "$stderr" != *"it calls f/1"* ]]
     [ ! -e "$T/u.bin" ]
 }
 
-@test "undefined procedures in hand-written code are caught too" {
+@test "calls to undefined procedures in hand-written code are caught too" {
     cat > "$T/u.asm.pl" <<'EOF'
 zip_query("g.", [], [argmode(8), call(g/0), halt]).
 EOF
     run "$ZIPC" -a "$T/u.asm.pl" "$T/u.bin"
     [ "$status" -eq 1 ]
-    [[ "$output" == *"undefined procedure g/0, called by ?- g."* ]]
+    [[ "$output" == *"zipc: cannot compile ?- g: it calls g/0, which is neither defined nor built in"* ]]
 }
 
 @test "call/2 is rejected by name" {

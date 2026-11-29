@@ -143,7 +143,7 @@ clauses_calls([clause(_, Is)|Cs], From) --> instructions_calls(Is, From), clause
 
 queries_calls([]) --> [].
 queries_calls([zip_query(T, _, Is)|Qs]) -->
-    { append("?- ", T, From) },
+    { ( append(T0, ".", T) -> true ; T0 = T ), append("?- ", T0, From) },
     instructions_calls(Is, From),
     queries_calls(Qs).
 

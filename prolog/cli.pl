@@ -97,7 +97,7 @@ report(no_vm(Zip), 1) :- !,
     format(user_error, "zipc: no VM at ~s, run make~n", [Zip]).
 report(vm(Status), Status) :- !. % the VM has said why
 report(error(existence_error(procedures, Undefined), _), 1) :- !,
-    maplist(\ (P-From)^format(user_error, "undefined procedure ~w, called by ~s~n", [P, From]), Undefined).
+    maplist(\ (P-From)^format(user_error, "zipc: cannot compile ~s: it calls ~w, which is neither defined nor built in~n", [From, P]), Undefined).
 report(error(permission_error(modify, static_procedure, P), _), 1) :- !,
     format(user_error, "zipc: ~w is a built-in predicate, it cannot be defined~n", [P]).
 report(error(representation_error(control_construct(C)), Term), 1) :- !,
