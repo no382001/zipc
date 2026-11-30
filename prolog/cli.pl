@@ -104,6 +104,9 @@ report(error(representation_error(control_construct(C)), Term), 1) :- !,
     format(user_error, "zipc: ~q is not supported yet: in ~q~n", [C, Term]).
 report(error(representation_error(evaluable(F)), Term), 1) :- !,
     format(user_error, "zipc: arithmetic with ~q is not supported yet: in ~q~n", [F, Term]).
+report(error(representation_error(image_integer(N)), Term), 1) :- !,
+    gen:image_integer_bits(B),
+    format(user_error, "zipc: ~d does not fit in ~d bits, the size of an integer in an image: in ~q~n", [N, B, Term]).
 report(error(instantiation_error, Term), 1) :- !,
     format(user_error, "zipc: a variable in an arithmetic expression has no value yet: in ~q~n", [Term]).
 report(E, 1) :-

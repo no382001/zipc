@@ -39,7 +39,7 @@ static bool read_u16(reader_t *r, uint16_t *value) {
   return true;
 }
 
-// an i32 must fit in a tagged integer word.
+// an i32 must have ZIP_IMAGE_INTEGER_BITS, on every target.
 static bool read_integer(reader_t *r, word_t *value) {
   const uint8_t *p;
   if (!read_bytes(r, 4, &p))
@@ -47,10 +47,10 @@ static bool read_integer(reader_t *r, word_t *value) {
   uint32_t u = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
                (uint32_t)p[3] << 24;
   int32_t n = u <= INT32_MAX ? (int32_t)u : -(int32_t)(UINT32_MAX - u) - 1;
-  word_t w = MAKE_INTEGER(n);
-  if (INTEGER_VALUE(w) != n)
-    return fail(r, "integer too large for a tagged word");
-  *value = w;
+  const int64_t max = ((int64_t)1 << (ZIP_IMAGE_INTEGER_BITS - 1)) - 1;
+  if (n > max || n < -max - 1)
+    return fail(r, "integer out of the image's range");
+  *value = MAKE_INTEGER(n);
   return true;
 }
 

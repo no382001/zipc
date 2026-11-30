@@ -22,7 +22,8 @@ static const char *operand_name(zip_operand_t kind) {
 int main(void) {
   printf("%% auto-generated from zip_opcodes in src/zip.c\n");
   printf(":- module(gen, [opcode/3, frame_arguments/1, image_magic/1, "
-         "image_version/1, image_term/2, builtin/2]).\n\n");
+         "image_version/1, image_integer_bits/1, image_integer/1, image_term/2, "
+         "builtin/2]).\n\n");
 
   printf("%% opcode(Name, Opcode, OperandKinds).\n");
   for (size_t i = 0; i < zip_opcode_count; i++) {
@@ -43,6 +44,10 @@ int main(void) {
     printf("%s%" PRIu8, i > 0 ? "," : "", (uint8_t)ZIP_IMAGE_MAGIC[i]);
   printf("]).\n");
   printf("image_version(%" PRIu8 ").\n", (uint8_t)ZIP_IMAGE_VERSION);
+  printf("image_integer_bits(%d).\n", ZIP_IMAGE_INTEGER_BITS);
+  printf("image_integer(N) :- integer(N), N >= %lld, N =< %lld.\n",
+         -(1LL << (ZIP_IMAGE_INTEGER_BITS - 1)),
+         (1LL << (ZIP_IMAGE_INTEGER_BITS - 1)) - 1);
   printf("image_term(any, %" PRIu8 ").\n", (uint8_t)IMAGE_TERM_ANY);
   printf("image_term(nil, %" PRIu8 ").\n", (uint8_t)IMAGE_TERM_NIL);
   printf("image_term(cons, %" PRIu8 ").\n", (uint8_t)IMAGE_TERM_CONS);

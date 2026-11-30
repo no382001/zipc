@@ -28,6 +28,14 @@
 #define ZIP_IMAGE_MAGIC "ZIP"
 #define ZIP_IMAGE_VERSION 5
 
+#ifndef ZIP_IMAGE_INTEGER_BITS
+#define ZIP_IMAGE_INTEGER_BITS 30
+#endif
+_Static_assert(ZIP_IMAGE_INTEGER_BITS >= 9 && ZIP_IMAGE_INTEGER_BITS <= 32 &&
+                   ZIP_IMAGE_INTEGER_BITS <= sizeof(word_t) * 8 - 2,
+               "ZIP_IMAGE_INTEGER_BITS must fit an image's i32 and a tagged "
+               "integer word");
+
 typedef enum {
   IMAGE_TERM_ANY = 0,
   IMAGE_TERM_NIL = 1,

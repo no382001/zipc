@@ -442,6 +442,27 @@ EOF2
     [[ "$stderr" == *"a variable in an arithmetic expression has no value yet"* ]]
 }
 
+@test "an integer an image cannot hold is rejected at compile time" {
+    printf 'p(536870911).\n?- p(-536870912).\n' > "$T/i.pl"
+    run --separate-stderr "$ZIPC" "$T/i.pl" "$T/i.bin"
+    [ "$status" -eq 0 ]
+    printf 'p(X) :- q([1, 536870912]), X = 1.\nq(_).\n' > "$T/c.pl"
+    run --separate-stderr "$ZIPC" "$T/c.pl" "$T/c.bin"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"zipc: 536870912 does not fit in 30 bits, the size of an integer in an image: in "* ]]
+    [ ! -e "$T/c.bin" ]
+    printf '?- X is -536870913 + 1.\n' > "$T/q.pl"
+    run --separate-stderr "$ZIPC" "$T/q.pl" "$T/q.bin"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"-536870913 does not fit in 30 bits"* ]]
+    cat > "$T/a.asm.pl" <<'EOF2'
+zip_query("p.", [], [argmode(8), pushconst(536870912), pop, halt]).
+EOF2
+    run "$ZIPC" -a "$T/a.asm.pl" "$T/a.bin"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"536870912 does not fit in 30 bits"* ]]
+}
+
 @test "integers outside 0..255 are constants" {
     printf 'n(300).\nn(-1).\n?- n(X).\n?- n(300).\n' > "$T/n.pl"
     run --separate-stderr "$ZIPC" -r "$T/n.pl"

@@ -100,7 +100,7 @@ clauses([clause(Key, Instructions)|Cs], Tables) -->
 key(any, _) --> term(any).
 key(nil, _) --> term(nil).
 key(cons, _) --> term(cons).
-key(N, _) --> { integer(N) }, term(integer), encode:i32(N).
+key(N, _) --> { integer(N) }, term(integer), image_integer(N).
 key(atom(A), Tables) --> { atom_index(A, Tables, I) }, term(atom), encode:u16(I).
 key(functor(F/N), Tables) --> functor(F/N, Tables).
 key(K, _) -->
@@ -185,8 +185,14 @@ reference(procedure(P), Names-_) -->
     ).
 reference(constant([]), _) --> !, term(nil).
 reference(constant(A), Tables) --> { atom(A), atom_index(A, Tables, I) }, term(atom), encode:u16(I).
-reference(constant(N), _) --> { integer(N) }, term(integer), encode:i32(N).
+reference(constant(N), _) --> { integer(N) }, term(integer), image_integer(N).
 reference(functor(F/N), Tables) --> functor(F/N, Tables).
+
+image_integer(N) -->
+    { (   gen:image_integer(N) -> true
+      ;   throw(error(representation_error(image_integer(N)), image_integer//1))
+      ) },
+    encode:i32(N).
 
 functor(F/N, Tables) -->
     { functor_atom_index(F, Tables, I) }, term(functor), encode:u16(I), encode:u8(N).

@@ -70,14 +70,20 @@ query_text(Goal, VNs, Text) :-
 
 %% supported(+Goals, +Term) is det.
 %  Throws, naming Term, if one of Goals is a control construct the compiler
-%  does not handle yet, or evaluates what the VM cannot.
+%  does not handle yet, evaluates what the VM cannot, or holds an integer an
+%  image cannot.
 supported(Goals, Term) :-
     (   goal(Goals, G), callable(G), functor(G, F, N), control(F/N)
     ->  throw(error(representation_error(control_construct(F/N)), Term))
     ;   goal(Goals, G), arithmetic(G), expressions(G, E), unsupported(E, Bad)
     ->  throw(error(representation_error(evaluable(Bad)), Term))
+    ;   subterm(Goals, N), integer(N), \+ gen:image_integer(N)
+    ->  throw(error(representation_error(image_integer(N)), Term))
     ;   true
     ).
+
+subterm(T, T).
+subterm(T, S) :- compound(T), T =.. [_|As], member(A, As), subterm(A, S).
 
 %% arithmetic(+Goal) is semidet.
 %  Goal is an arithmetic built-in, which compiles to instructions, not a call.
@@ -117,6 +123,10 @@ control(call/N) :- N > 1.
    true.
 ?- catch(supported((p(X), (q(X) ; r)), t), error(E, _), true).
    E = representation_error(control_construct((;)/2)).
+?- catch(supported((p(536870911), q([-536870912])), t), error(E, _), true).
+   true.
+?- catch(supported((p([1, 536870912])), t), error(E, _), true).
+   E = representation_error(image_integer(536870912)).
 
 goal((A, B), G) :- !, ( goal(A, G) ; goal(B, G) ).
 goal(G, G).

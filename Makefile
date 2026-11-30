@@ -1,5 +1,9 @@
 CFLAGS     ?= -std=c11 -O2 -g -Wall -Wextra -Wpedantic
 CPPFLAGS   := -Isrc
+
+ifdef INT_BITS
+CPPFLAGS   += -DZIP_IMAGE_INTEGER_BITS=$(INT_BITS)
+endif
 SANFLAGS   ?= -fsanitize=address,undefined -fno-omit-frame-pointer
 
 SCRYER     ?= scryer-prolog
